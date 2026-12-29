@@ -28,8 +28,7 @@ final class DateCard: NSPanel {
         setFrame(frame, display: false)
     }
 
-    // Keep the system material alive while the small, transparent date layer
-    // changes. AppKit handles the backdrop, including Reduce Transparency.
+    // A single, untinted system material handles the backdrop and accessibility settings.
     private static func material(around calendar: DateCardView) -> NSView {
         let radius = DateCardView.radius
         calendar.autoresizingMask = [.width, .height]
@@ -66,9 +65,10 @@ final class DateCardView: NSView {
     static let radius: CGFloat = 26
     let info: MonthCalendar
     private(set) var hoveredDay: Int?
-    private(set) var lunarText: String
-    private let lens = CAGradientLayer()
-    private let underline = CALayer()
+    private let lunarLabel = NSTextField(labelWithString: "")
+    private let todayMarker = NSBox()
+    private let hoverMarker = NSBox()
+    var lunarText: String { lunarLabel.stringValue }
     var onEnter: (() -> Void)?
     var onExit: (() -> Void)?
     var onDismiss: (() -> Void)?
@@ -80,34 +80,79 @@ final class DateCardView: NSView {
 
     init(info: MonthCalendar) {
         self.info = info
-        lunarText = info.lunarDate
         let height = 90 + CGFloat(info.rowCount) * Self.rowHeight
         super.init(frame: NSRect(x: 0, y: 0, width: 280, height: height))
-        wantsLayer = true
-        layer?.cornerCurve = .continuous
-        layer?.cornerRadius = Self.radius
-        layer?.masksToBounds = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        lens.bounds = CGRect(x: 0, y: 0, width: 31, height: 31)
-        lens.cornerRadius = lens.bounds.width / 2
-        lens.startPoint = CGPoint(x: 0.35, y: 1)
-        lens.endPoint = CGPoint(x: 0.65, y: 0)
-        lens.isHidden = true
-        underline.frame = CGRect(x: 9.5, y: 3, width: 12, height: 2)
-        underline.cornerRadius = 1
-        lens.addSublayer(underline)
-        layer?.addSublayer(lens)
+        installCalendar()
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
             owner: self, userInfo: nil
         ))
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel("\(info.year)年\(info.month)月\(info.today)日，农历\(info.lunarDate)")
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(contrastChanged),
-            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
-        )
+        setAccessibilityLabel("今天是\(info.year)年\(info.month)月\(info.today)日，农历\(info.lunarDate)")
+    }
+
+    // Text fields retain their semantic colors, allowing AppKit to adapt each
+    // label to the glass, appearance, and contrast without redrawing a bitmap.
+    private func installCalendar() {
+        let month = NSTextField(labelWithString: "\(info.month)月")
+        month.textColor = .systemRed
+        month.font = .systemFont(ofSize: 20, weight: .semibold)
+        month.sizeToFit()
+        month.setFrameOrigin(NSPoint(x: 20, y: bounds.height - 29 - month.frame.height / 2))
+        addSubview(month)
+
+        lunarLabel.stringValue = info.lunarDate
+        lunarLabel.alignment = .right
+        lunarLabel.textColor = .secondaryLabelColor
+        lunarLabel.font = .systemFont(ofSize: NSFont.systemFontSize)
+        lunarLabel.sizeToFit()
+        let labelHeight = lunarLabel.frame.height
+        lunarLabel.frame = NSRect(x: 100, y: bounds.height - 29 - labelHeight / 2,
+                                  width: bounds.width - 120, height: labelHeight)
+        addSubview(lunarLabel)
+
+        func marker(_ box: NSBox, size: NSSize) {
+            box.boxType = .custom
+            box.titlePosition = .noTitle
+            box.borderWidth = 0
+            box.fillColor = .systemRed
+            box.frame.size = size
+            box.cornerRadius = size.height / 2
+            box.setAccessibilityElement(false)
+            addSubview(box)
+        }
+        marker(todayMarker, size: NSSize(width: 30, height: 30))
+        let today = center(for: info.today)
+        todayMarker.setFrameOrigin(NSPoint(x: today.x - 15, y: today.y - 15))
+        marker(hoverMarker, size: NSSize(width: 14, height: 2))
+        hoverMarker.isHidden = true
+
+        func label(_ text: String, font: NSFont, color: NSColor, at point: NSPoint) {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .center
+            field.font = font
+            field.textColor = color
+            field.sizeToFit()
+            let height = field.frame.height
+            field.frame = NSRect(x: point.x - Self.columnWidth / 2, y: point.y - height / 2,
+                                 width: Self.columnWidth, height: height)
+            addSubview(field)
+        }
+        let weekdayFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        for (column, name) in Self.weekdays.enumerated() {
+            label(name, font: weekdayFont, color: .secondaryLabelColor,
+                  at: NSPoint(x: columnX(column), y: bounds.height - 62))
+        }
+        let regular = NSFont.systemFont(ofSize: 15, weight: .medium)
+        let selected = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        for day in 1...info.dayCount {
+            let column = info.column(for: day)
+            let color: NSColor = column == 0 || column == 6 ? .secondaryLabelColor : .labelColor
+            let isToday = day == info.today
+            label(String(day), font: isToday ? selected : regular, color: isToday ? .white : color,
+                  at: center(for: day))
+        }
     }
 
     @available(*, unavailable)
@@ -130,34 +175,32 @@ final class DateCardView: NSView {
         return day > 0 && day <= info.dayCount ? day : nil
     }
 
+    // The calendar is a single passive hover target, including over its labels.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
     private func highlight(_ day: Int?) {
         guard day != hoveredDay else { return }
         hoveredDay = day
-        lunarText = day.map { info.lunarDate(for: $0) } ?? info.lunarDate
-        needsDisplay = true
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        let start = lens.presentation()?.position ?? lens.position
-        lens.removeAnimation(forKey: "glide")
+        lunarLabel.stringValue = day.map { info.lunarDate(for: $0) } ?? info.lunarDate
         guard let day, day != info.today else {
-            lens.isHidden = true
+            hoverMarker.isHidden = true
             return
         }
-        let end = center(for: day)
-        // Avoid sweeping across unrelated dates on a jump or a week wrap.
-        if !lens.isHidden && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-           hypot(start.x - end.x, start.y - end.y) < 2 * Self.columnWidth {
-            let move = CABasicAnimation(keyPath: "position")
-            move.fromValue = start
-            move.toValue = end
-            move.duration = 0.14
-            move.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
-            lens.add(move, forKey: "glide")
+        let point = center(for: day)
+        let target = NSPoint(x: point.x - hoverMarker.frame.width / 2, y: point.y - 13)
+        let previous = hoverMarker.frame.origin
+        if !hoverMarker.isHidden, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           hypot(previous.x - target.x, previous.y - target.y) < Self.columnWidth * 2 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.12
+                hoverMarker.animator().setFrameOrigin(target)
+            }
+        } else {
+            hoverMarker.setFrameOrigin(target)
         }
-        lens.position = end
-        lens.isHidden = false
+        hoverMarker.isHidden = false
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -176,105 +219,4 @@ final class DateCardView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { onDismiss?() }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    private var usesDarkGlass: Bool {
-        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    }
-
-    private var accent: NSColor {
-        usesDarkGlass ? NSColor(srgbRed: 1, green: 0.46, blue: 0.43, alpha: 1)
-                      : NSColor(srgbRed: 0.79, green: 0.075, blue: 0.105, alpha: 1)
-    }
-
-    override func updateLayer() {
-        let scale = window?.backingScaleFactor ?? 1
-        // Preserve contrast where dark glass crosses a bright background (and vice versa).
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let tone = usesDarkGlass ? NSColor.black : NSColor.white
-        let opacity: CGFloat = usesDarkGlass ? 0.29 : 0.24
-        layer?.backgroundColor = tone.withAlphaComponent(highContrast ? 0.5 : opacity).cgColor
-        layer?.borderColor = NSColor.white.withAlphaComponent(usesDarkGlass ? 0.24 : 0.55).cgColor
-        layer?.borderWidth = 1 / scale
-        lens.colors = usesDarkGlass
-            ? [NSColor.white.withAlphaComponent(0.23).cgColor, NSColor.white.withAlphaComponent(0.06).cgColor]
-            : [NSColor.white.withAlphaComponent(0.32).cgColor, NSColor.black.withAlphaComponent(0.065).cgColor]
-        lens.borderWidth = 1 / scale
-        lens.borderColor = NSColor.white.withAlphaComponent(usesDarkGlass ? 0.32 : 0.68).cgColor
-        underline.backgroundColor = accent.cgColor
-        layer?.contentsScale = scale
-        layer?.contents = image(scale: scale)
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        needsDisplay = true
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
-    @objc private func contrastChanged() { needsDisplay = true }
-
-    func image(scale: CGFloat) -> CGImage? {
-        guard let context = CGContext(
-            data: nil, width: Int(bounds.width * scale), height: Int(bounds.height * scale),
-            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.scaleBy(x: scale, y: scale)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        effectiveAppearance.performAsCurrentDrawingAppearance { drawCalendar() }
-        return context.makeImage()
-    }
-
-    private func drawCalendar() {
-        let dark = usesDarkGlass
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let ink = dark ? NSColor.white : NSColor.black
-        let primary = ink.withAlphaComponent(highContrast ? 1 : 0.93)
-        let secondary = ink.withAlphaComponent(highContrast ? 0.87 : 0.69)
-        let title = NSFont.systemFont(ofSize: 20, weight: .bold)
-        let lunar = NSFont.systemFont(ofSize: 13.5, weight: .medium)
-        let weekday = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-        let number = NSFont.systemFont(ofSize: 15.5, weight: .medium)
-        let today = NSFont.systemFont(ofSize: 15.5, weight: .bold)
-
-        func label(_ value: String, _ font: NSFont, _ color: NSColor, at point: NSPoint,
-                   alignment: NSTextAlignment = .center) {
-            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-            let string = value as NSString
-            let size = string.size(withAttributes: attributes)
-            let x = alignment == .left ? point.x : point.x - size.width * (alignment == .right ? 1 : 0.5)
-            string.draw(at: NSPoint(x: x, y: point.y - size.height / 2), withAttributes: attributes)
-        }
-
-        let titleY = bounds.height - 29
-        label("\(info.month)月", title, accent, at: NSPoint(x: 22, y: titleY), alignment: .left)
-        label(lunarText, lunar, secondary, at: NSPoint(x: bounds.width - 23, y: titleY), alignment: .right)
-
-        for (column, name) in Self.weekdays.enumerated() {
-            label(name, weekday, secondary, at: NSPoint(x: columnX(column), y: bounds.height - 62))
-        }
-        for day in 1...info.dayCount {
-            let point = center(for: day)
-            let column = info.column(for: day)
-            let weekend = column == 0 || column == 6
-            let disc = NSRect(x: point.x - 15, y: point.y - 15, width: 30, height: 30)
-            if day == info.today {
-                let circle = NSBezierPath(ovalIn: disc)
-                let top = NSColor(srgbRed: 1, green: 0.35, blue: 0.32, alpha: 1)
-                let bottom = NSColor(srgbRed: 0.96, green: 0.15, blue: 0.19, alpha: 1)
-                NSGradient(starting: bottom, ending: top)?.draw(in: circle, angle: 90)
-                label(String(day), today, .white, at: point)
-                continue
-            }
-            label(String(day), number, weekend && day != hoveredDay ? secondary : primary, at: point)
-        }
-    }
 }

@@ -59,6 +59,7 @@ final class PresentationTests: XCTestCase {
             let glass = try XCTUnwrap(card.contentView as? NSGlassEffectView)
             XCTAssertTrue(glass.contentView === card.calendarView)
             XCTAssertEqual(glass.style, .regular)
+            XCTAssertNil(glass.tintColor)
             XCTAssertEqual(glass.cornerRadius, DateCardView.radius)
         }
         #endif
@@ -82,11 +83,11 @@ final class PresentationTests: XCTestCase {
     func testCalendarLayoutAndLunarHover() async throws {
         _ = NSApplication.shared
         let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
-        for (date, rows, name, hover) in [
-            ("2026-12-29", 5, "calendar", nil as Int?),
-            ("2026-12-29", 5, "calendar-hover", 9),
-            ("2026-08-31", 6, "calendar-six", nil),
-            ("2026-02-01", 4, "calendar-four", nil)
+        for (date, rows, hover) in [
+            ("2026-12-29", 5, nil as Int?),
+            ("2026-12-29", 5, 9),
+            ("2026-08-31", 6, nil),
+            ("2026-02-01", 4, nil)
         ] {
             let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: date + "T04:00:00Z"))
             let info = MonthCalendar(instant, timeZone: zone)
@@ -113,21 +114,24 @@ final class PresentationTests: XCTestCase {
                 view.mouseMoved(with: event)
                 XCTAssertEqual(view.hoveredDay, hover)
                 XCTAssertEqual(view.lunarText, info.lunarDate(for: hover))
-                let lens = try XCTUnwrap(view.layer?.sublayers?.first { $0 is CAGradientLayer })
-                XCTAssertFalse(lens.isHidden)
-                XCTAssertEqual(lens.position, view.center(for: hover))
+                let underline = try XCTUnwrap(view.subviews.compactMap { $0 as? NSBox }.last)
+                XCTAssertFalse(underline.isHidden)
+                XCTAssertEqual(underline.frame.midX, view.center(for: hover).x)
             }
-            let w = Int(view.frame.width) * 2, h = Int(view.frame.height) * 2
-            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(view.image(scale: 2)))
-            XCTAssertEqual(bitmap.pixelsWide, w)
-            XCTAssertEqual(bitmap.pixelsHigh, h)
-            XCTAssertEqual(bitmap.colorAt(x: 0, y: 0)?.alphaComponent, 0)
-            // The backdrop must show through between rows, even while a date is hovered.
-            XCTAssertEqual(bitmap.colorAt(x: w / 2, y: 86)?.alphaComponent, 0)
-            let p = view.center(for: info.today)
-            let circle = try XCTUnwrap(bitmap.colorAt(x: Int(p.x * 2), y: h - Int(p.y * 2) - 24))
-            XCTAssertGreaterThan(circle.redComponent, 0.9)
-            XCTAssertLessThan(circle.greenComponent, 0.4)
+            let labels = view.subviews.compactMap { $0 as? NSTextField }
+            XCTAssertEqual(labels.count, info.dayCount + 9)
+            XCTAssertTrue(labels.contains { $0.stringValue == view.lunarText })
+            let today = try XCTUnwrap(labels.first { $0.stringValue == String(info.today) })
+            XCTAssertEqual(today.frame.midX, view.center(for: info.today).x)
+            XCTAssertEqual(today.frame.midY, view.center(for: info.today).y)
+            let circle = try XCTUnwrap(view.subviews.compactMap { $0 as? NSBox }.first)
+            XCTAssertEqual(circle.fillColor, .systemRed)
+            XCTAssertEqual(circle.cornerRadius, circle.frame.height / 2)
+            XCTAssertEqual(circle.frame.midX, today.frame.midX)
+            XCTAssertEqual(circle.frame.midY, today.frame.midY)
+            XCTAssertFalse(labels.contains { $0.drawsBackground })
+            XCTAssertTrue(view.layer?.backgroundColor == nil || view.layer?.backgroundColor?.alpha == 0)
+            XCTAssertEqual(view.layer?.borderWidth ?? 0, 0)
             if hover != nil {
                 let exitEvent = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
                     modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
@@ -135,42 +139,28 @@ final class PresentationTests: XCTestCase {
                 view.mouseExited(with: exitEvent)
                 XCTAssertNil(view.hoveredDay)
                 XCTAssertEqual(view.lunarText, info.lunarDate)
-                XCTAssertEqual(view.layer?.sublayers?.first { $0 is CAGradientLayer }?.isHidden, true)
-            }
-            if let folder = ProcessInfo.processInfo.environment["FLIPCLOCK_PREVIEWS"] {
-                let directory = URL(fileURLWithPath: folder, isDirectory: true)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: directory.appendingPathComponent("\(name)-foreground.png"))
+                XCTAssertEqual(view.subviews.compactMap { $0 as? NSBox }.last?.isHidden, true)
             }
         }
     }
 
     @MainActor
-    func testCalendarInkFollowsWindowAppearance() async throws {
+    func testCalendarUsesSystemLabelColorsInBothAppearances() async throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
         let panel = DateCard(info: .init(Date()), anchor: .zero, screen: screen)
         defer { panel.close() }
         let view = panel.calendarView
-        let day = try XCTUnwrap((1...7).first {
-            (1...5).contains(view.info.column(for: $0)) && $0 != view.info.today
-        })
-        let point = view.center(for: day)
-        for dark in [false, true] {
-            panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(view.image(scale: 2)))
-            let x = Int(point.x * 2)
-            let y = bitmap.pixelsHigh - Int(point.y * 2)
-            var samples = 0
-            for i in (x-10)...(x+10) {
-                for j in (y-12)...(y+12) {
-                    guard let color = bitmap.colorAt(x: i, y: j), color.alphaComponent > 0.85 else { continue }
-                    XCTAssertEqual(color.redComponent > 0.5, dark)
-                    samples += 1
-                }
+        let fields = view.subviews.compactMap { $0 as? NSTextField }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.appearance = NSAppearance(named: name)
+            XCTAssertEqual(view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), name)
+            for day in 1...view.info.dayCount where day != view.info.today {
+                let label = try XCTUnwrap(fields.first { $0.stringValue == String(day) })
+                let weekend = [0, 6].contains(view.info.column(for: day))
+                XCTAssertEqual(label.textColor, weekend ? .secondaryLabelColor : .labelColor)
+                XCTAssertTrue(label.isDescendant(of: view))
             }
-            XCTAssertGreaterThan(samples, 5)
         }
     }
 }
