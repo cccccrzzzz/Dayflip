@@ -30,7 +30,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
     private let monitor = IdleMonitor()
     private let displayMenu = NSMenu(title: "显示")
-    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var dateTimer: Timer?
     private static let durations = [0, 1, 2, 3, 5, 10, 15, 30]
     private var idleMinutes = 5
     private var zoom = 0
@@ -57,9 +58,11 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
         center.addObserver(self, selector: #selector(dismissOverlay),
                            name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(resync), name: NSWorkspace.didWakeNotification, object: nil
-        )
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(resync), name: name, object: nil
+            )
+        }
         if CommandLine.arguments.contains("--windowed") { openManual(fullScreen: false) }
         if CommandLine.arguments.contains("--fullscreen") { openManual(fullScreen: true) }
     }
@@ -171,7 +174,23 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func resync() {
+        updateStatusDate()
         refresh(animate: false)
+    }
+
+    @objc private func updateStatusDate() {
+        let now = Date()
+        let title = StatusDate.title(for: now)
+        status.button?.title = title
+        status.button?.setAccessibilityLabel("翻页时钟，\(title)")
+
+        dateTimer?.invalidate()
+        let timer = Timer(
+            fireAt: StatusDate.nextUpdate(after: now), interval: 0,
+            target: self, selector: #selector(updateStatusDate), userInfo: nil, repeats: false
+        )
+        RunLoop.main.add(timer, forMode: .common)
+        dateTimer = timer
     }
 
     @objc private func tick() {
@@ -249,9 +268,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         add("进入全屏", #selector(toggleFullScreen), "f")
         view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = bar
-        status.button?.image = StatusIcon.make()
+        updateStatusDate()
         status.button?.toolTip = "翻页时钟"
-        status.button?.setAccessibilityLabel("翻页时钟")
         let menu = NSMenu(title: "翻页时钟")
         func command(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
