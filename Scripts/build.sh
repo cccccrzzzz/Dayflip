@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+swift build -c release
+bin="$(swift build -c release --show-bin-path)"
+app="$PWD/dist/翻页时钟.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m 755 "$bin/FlipClock" "$app/Contents/MacOS/FlipClock"
+install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
+
+if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns ]]; then
+    swift Scripts/MakeIcon.swift .build/AppIcon.iconset
+    iconutil -c icns .build/AppIcon.iconset --output .build/AppIcon.icns
+fi
+install -m 644 .build/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+printf '%s\n' "$app"
