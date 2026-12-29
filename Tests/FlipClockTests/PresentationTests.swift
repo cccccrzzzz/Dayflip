@@ -51,7 +51,8 @@ final class PresentationTests: XCTestCase {
         }
         XCTAssertEqual(idle.frame, screen.frame)
         XCTAssertFalse(card.canBecomeKey)
-        XCTAssertTrue(card.ignoresMouseEvents)
+        XCTAssertTrue(card.acceptsMouseMovedEvents)
+        XCTAssertFalse(card.canBecomeMain)
         XCTAssertLessThanOrEqual(card.frame.maxY, screen.visibleFrame.maxY - 5)
     }
 
@@ -61,7 +62,7 @@ final class PresentationTests: XCTestCase {
                        NSRect(x: -1920, y: 300, width: 1920, height: 1080)] {
             for x in [screen.minX, screen.midX, screen.maxX - 24] {
                 let button = NSRect(x: x, y: screen.maxY - 24, width: 24, height: 24)
-                let card = DateCard.placement(size: NSSize(width: 280, height: 100), below: button, within: screen)
+                let card = DateCard.placement(size: NSSize(width: 252, height: 270), below: button, within: screen)
                 XCTAssertTrue(screen.insetBy(dx: 8, dy: 8).contains(card))
                 XCTAssertEqual(button.minY - card.maxY, 6)
                 if x == screen.midX { XCTAssertEqual(button.midX, card.midX) }
@@ -70,29 +71,58 @@ final class PresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testHoverCardShowsLocalDateAndUnambiguousISOWeek() async throws {
+    func testCalendarLayoutAndLunarHover() async throws {
         _ = NSApplication.shared
-        for (date, label, name) in [
-            ("2026-12-29", "第 53 周", "hover"),
-            ("2027-01-01", "2026 年第 53 周", "hover-new-year"),
-            ("2026-02-05", "第 6 周", "hover-single")
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        for (date, rows, name, hover) in [
+            ("2026-12-29", 5, "calendar", nil as Int?),
+            ("2026-12-29", 5, "calendar-hover", 9),
+            ("2026-08-31", 6, "calendar-six", nil),
+            ("2026-02-01", 4, "calendar-four", nil)
         ] {
-            let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: date + "T12:00:00Z"))
-            let info = StatusDate.Info(instant, timeZone: .gmt)
-            XCTAssertEqual(info.weekLabel, label)
-            let view = DateCardView(info: info)
-            let w = Int(view.frame.width) * 3, h = Int(view.frame.height) * 3
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                bytesPerRow: 0, bitsPerPixel: 0))
-            let graphics = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = graphics
-            graphics.cgContext.scaleBy(x: 3, y: 3)
-            view.draw(view.bounds)
-            NSGraphicsContext.restoreGraphicsState()
+            let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: date + "T04:00:00Z"))
+            let info = MonthCalendar(instant, timeZone: zone)
+            let screen = try XCTUnwrap(NSScreen.main)
+            let panel = DateCard(info: info, anchor: NSRect(x: 500, y: screen.frame.maxY - 28,
+                                                          width: 22, height: 28), screen: screen)
+            defer { panel.close() }
+            let view = panel.calendarView
+            XCTAssertEqual(view.frame.height, CGFloat(78 + rows * 32))
+            XCTAssertNil(view.day(at: NSPoint(x: 20, y: view.frame.height - 22)))
+            if info.firstColumn != 0 {
+                XCTAssertNil(view.day(at: NSPoint(x: 28, y: view.center(for: 1).y)))
+            }
+            for day in 1...info.dayCount {
+                let position = view.center(for: day)
+                XCTAssertTrue(view.bounds.insetBy(dx: 15, dy: 15).contains(position))
+                XCTAssertEqual(view.day(at: position), day)
+            }
+            if let hover {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.center(for: hover),
+                    modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+                view.mouseMoved(with: event)
+                XCTAssertEqual(view.hoveredDay, hover)
+                XCTAssertEqual(view.lunarText, info.lunarDate(for: hover))
+            }
+            let w = Int(view.frame.width) * 2, h = Int(view.frame.height) * 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(view.image(scale: 2)))
+            XCTAssertEqual(bitmap.pixelsWide, w)
+            XCTAssertEqual(bitmap.pixelsHigh, h)
             XCTAssertEqual(bitmap.colorAt(x: 0, y: 0)?.alphaComponent, 0)
             XCTAssertEqual(bitmap.colorAt(x: w / 2, y: h / 2)?.alphaComponent, 1)
+            let p = view.center(for: info.today)
+            let circle = try XCTUnwrap(bitmap.colorAt(x: Int(p.x * 2), y: h - Int(p.y * 2) - 24))
+            XCTAssertGreaterThan(circle.redComponent, 0.9)
+            XCTAssertLessThan(circle.greenComponent, 0.4)
+            if hover != nil {
+                let exitEvent = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
+                    modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 2, trackingNumber: 1, userData: nil))
+                view.mouseExited(with: exitEvent)
+                XCTAssertNil(view.hoveredDay)
+                XCTAssertEqual(view.lunarText, info.lunarDate)
+            }
             if let folder = ProcessInfo.processInfo.environment["FLIPCLOCK_PREVIEWS"] {
                 let directory = URL(fileURLWithPath: folder, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

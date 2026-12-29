@@ -13,6 +13,7 @@ final class DayButton: NSObject {
     private var dateTimer: Timer?
     private var displayedDay: String?
     private var hoverDelay: Timer?
+    private var dismissalDelay: Timer?
     private var card: DateCard?
 
     init(name: String, pasteboard: @escaping () -> NSPasteboard = { .general }) {
@@ -45,12 +46,28 @@ final class DayButton: NSObject {
     }
 
     @objc(mouseEntered:) private func entered(_ event: NSEvent) {
+        cancelDismissal()
         guard item.menu == nil, card == nil, hoverDelay == nil else { return }
         hoverDelay = Timer.scheduledTimer(timeInterval: 0.32, target: self,
                                           selector: #selector(showDateCard), userInfo: nil, repeats: false)
     }
 
-    @objc(mouseExited:) private func exited(_ event: NSEvent) { hideDateCard() }
+    @objc(mouseExited:) private func exited(_ event: NSEvent) { scheduleDismissal() }
+
+    private func cancelDismissal() {
+        dismissalDelay?.invalidate()
+        dismissalDelay = nil
+    }
+
+    private func scheduleDismissal() {
+        hoverDelay?.invalidate()
+        hoverDelay = nil
+        guard card != nil else { return }
+        // Leave time to cross the six-point gap between the menu bar and the calendar.
+        cancelDismissal()
+        dismissalDelay = Timer.scheduledTimer(timeInterval: 0.18, target: self,
+                                              selector: #selector(hideDateCard), userInfo: nil, repeats: false)
+    }
 
     @objc private func showDateCard() {
         hoverDelay = nil
@@ -60,16 +77,21 @@ final class DayButton: NSObject {
         // exactly the same rect as the tracking area, including that padding.
         let anchor = window.convertToScreen(button.convert(button.visibleRect, to: nil))
         guard !anchor.isEmpty, anchor.insetBy(dx: -0.5, dy: -0.5).contains(NSEvent.mouseLocation) else { return }
-        let panel = DateCard(info: StatusDate.Info(Date()), anchor: anchor, screen: screen)
+        let panel = DateCard(info: MonthCalendar(Date()), anchor: anchor, screen: screen)
+        panel.calendarView.onEnter = { [weak self] in self?.cancelDismissal() }
+        panel.calendarView.onExit = { [weak self] in self?.scheduleDismissal() }
+        panel.calendarView.onDismiss = { [weak self] in self?.hideDateCard() }
         card = panel
         panel.orderFrontRegardless()
     }
 
-    func hideDateCard() {
+    @objc func hideDateCard() {
+        cancelDismissal()
         hoverDelay?.invalidate()
         hoverDelay = nil
-        card?.close()
+        let panel = card
         card = nil
+        panel?.close()
     }
 
     static func isCopyClick(_ event: NSEvent) -> Bool {
