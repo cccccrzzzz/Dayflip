@@ -75,7 +75,8 @@ final class InteractionTests: XCTestCase {
         let original = tiles[0].contents as AnyObject?
         clock.display(reading, animate: false, dimmed: true)
         XCTAssertTrue(tiles[0].contents as AnyObject? === original)
-        XCTAssertEqual(tiles[1].opacity, 0.48, accuracy: 0.001)
+        XCTAssertEqual(tiles[1].opacity, 1)
+        XCTAssertEqual(layer.sublayers?.last?.opacity, 0.52)
         try savePreview(layer, as: "night")
         clock.display(reading, animate: false, previewDate: first)
         XCTAssertEqual(clock.accessibilityValue() as? String, StatusDate.title(for: first))

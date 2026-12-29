@@ -2,10 +2,8 @@ import AppKit
 import CoreText
 
 /// One byte per pixel, including the indexed amber display. Each design is 1000 units tall.
-@MainActor
 enum CardArtwork {
     private static let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
-    private static let marker = NSFont.systemFont(ofSize: 103, weight: .bold, width: .condensed) as CTFont
 
     static func render(_ text: String, period: String?, caption: String? = nil,
                        pixels: CGSize, style: ClockStyle = .classic) -> CGImage? {
@@ -17,7 +15,8 @@ enum CardArtwork {
             )
         else { return nil }
 
-        let width: CGFloat = style == .departures ? 600 : 1000
+        let separator = style == .mono && (text == ":" || text == "/")
+        let width: CGFloat = separator ? 180 : (style == .departures ? 600 : 1000)
         context.scaleBy(x: pixels.width / width, y: pixels.height / 1000)
         context.setFillColor(gray: style == .mono ? 1 : 0, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: width, height: 1000))
@@ -29,7 +28,8 @@ enum CardArtwork {
         case .departures:
             DeparturesArtwork.draw(context, text: text, period: period, caption: caption)
         case .mono:
-            drawMono(context, text: text, period: period, caption: caption)
+            if separator { drawSeparator(context, date: text == "/") }
+            else { drawMono(context, text: text, period: period, caption: caption) }
         case .matrix:
             MatrixArtwork.draw(context, text: text, period: period, caption: caption)
         case .studio:
@@ -42,7 +42,7 @@ enum CardArtwork {
     private static func drawClassic(_ context: CGContext, text: String, period: String?,
                                     caption: String?, pixels: CGSize) {
         let rect = CGRect(x: 0, y: 0, width: 1000, height: 1000)
-        let radius = rect.width * ClockStyle.classic.cornerFraction
+        let radius = rect.width * 0.084
         context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
         context.clip()
 
@@ -90,13 +90,26 @@ enum CardArtwork {
         c.setFillColor(gray: 0.96, alpha: 1)
         c.addPath(DialDigits.path(for: text))
         c.fillPath(using: .evenOdd)
-        let half = max(1, (1.8 * c.ctm.d).rounded()) / c.ctm.d
-        c.setFillColor(gray: 0, alpha: 1)
-        c.fill(CGRect(x: 0, y: 500 - half, width: 1000, height: 2 * half))
         if let label = caption ?? period {
             typeset(label, font: .systemFont(ofSize: 60, weight: .medium),
                     in: CGRect(x: 250, y: 19, width: 500, height: 44),
                     gray: 0.68, context: c, tracking: 12)
+        }
+    }
+
+    private static func drawSeparator(_ c: CGContext, date: Bool) {
+        c.setFillColor(gray: 0.09, alpha: 1)
+        if date {
+            c.move(to: CGPoint(x: 16, y: 240))
+            c.addLine(to: CGPoint(x: 37, y: 240))
+            c.addLine(to: CGPoint(x: 164, y: 760))
+            c.addLine(to: CGPoint(x: 143, y: 760))
+            c.closePath()
+            c.fillPath()
+        } else {
+            for y: CGFloat in [360, 640] {
+                c.fillEllipse(in: CGRect(x: 68, y: y - 22, width: 44, height: 44))
+            }
         }
     }
 
@@ -139,6 +152,18 @@ enum CardArtwork {
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) ?? image
     }
 
+    // CA expands an indexed image the first time it is submitted. Do that once
+    // on the drawing task for the manual clock's spare, never on a Space event.
+    static func preparedMatrixImage(_ image: CGImage) -> CGImage {
+        let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: format) else { return image }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage() ?? image
+    }
+
     static func typeset(_ text: String, font: NSFont, in box: CGRect,
                         gray: CGFloat, context: CGContext, tracking: CGFloat = 0) {
         let path = outlines(text, font: font, tracking: tracking)
@@ -169,6 +194,7 @@ enum CardArtwork {
     }
 
     private static func labelPath(_ text: String, spacing: CGFloat = 5) -> CGPath {
+        let marker = NSFont.systemFont(ofSize: 103, weight: .bold, width: .condensed) as CTFont
         let characters = Array(text.utf16)
         var glyphs = [CGGlyph](repeating: 0, count: characters.count)
         CTFontGetGlyphsForCharacters(marker, characters, &glyphs, characters.count)

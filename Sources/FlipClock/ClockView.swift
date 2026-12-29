@@ -42,8 +42,22 @@ final class ClockView: NSView {
     static let zoomRange = -10...4
 
     private var cards: [FlipCard] = []
-    private var separator: CAShapeLayer?
-    private var nightShade: CALayer?
+    private typealias MonthDay = (month: String, day: String)
+    private var manualDate: MonthDay?
+    private var drawnGeometry: Geometry?
+    private struct Geometry: Equatable {
+        let size: CGSize
+        let scale: CGFloat
+        let zoom: Int
+    }
+    var preparations: [Task<Void, Never>] { cards.compactMap(\.preparation) }
+    var isShowingDate: Bool { preview != nil }
+
+    func endManualSession() {
+        manualDate = nil
+        for card in cards { card.clearSpare() }
+    }
+    private let nightShade = CALayer()
     var style: ClockStyle = .classic {
         didSet {
             guard oldValue != style else { return }
@@ -52,7 +66,7 @@ final class ClockView: NSView {
         }
     }
     private var reading: ClockReading?
-    private var preview: (month: String, day: String)?
+    private var preview: MonthDay?
     private var dimmed = false
     var onMouseMoved: (() -> Void)?
     var zoom = 0 {
@@ -62,6 +76,7 @@ final class ClockView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        nightShade.backgroundColor = NSColor.black.cgColor
         installStyle()
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseMoved],
@@ -80,7 +95,8 @@ final class ClockView: NSView {
 
     override func layout() {
         super.layout()
-        render(animated: false)
+        // AppKit may request layout while a key is held. Leave an unchanged timeline alone.
+        if drawnGeometry != geometry { render(animated: false) }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -93,14 +109,23 @@ final class ClockView: NSView {
         needsLayout = true
     }
 
+    private var geometry: Geometry {
+        Geometry(size: bounds.size, scale: window?.backingScaleFactor ?? 1, zoom: zoom)
+    }
+
     func display(_ next: ClockReading, animate: Bool, previewDate: Date? = nil, dimmed: Bool = false,
-                 at time: CFTimeInterval = CACurrentMediaTime()) {
+                 prepareDate: Date? = nil, at time: CFTimeInterval = CACurrentMediaTime()) {
         let changedMode = (preview == nil) != (previewDate == nil)
         let shouldFlip = animate && (changedMode || reading.map(next.follows) == true)
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         reading = next
         self.dimmed = dimmed
         preview = previewDate.map { StatusDate.monthDay(for: $0) }
+        if let prepareDate {
+            manualDate = preview ?? StatusDate.monthDay(for: prepareDate)
+        } else if manualDate != nil {
+            endManualSession()
+        }
         setAccessibilityLabel(preview == nil ? "当前时间" : "今天的日期")
         setAccessibilityValue(previewDate.map { StatusDate.title(for: $0) } ?? next.accessibilityText)
         render(animated: shouldFlip, upward: changedMode && previewDate == nil, at: time)
@@ -108,88 +133,78 @@ final class ClockView: NSView {
 
     private func render(animated: Bool, upward: Bool = false, at time: CFTimeInterval = CACurrentMediaTime()) {
         guard let reading, bounds.width > 0, bounds.height > 0 else { return }
-        let scale = window?.backingScaleFactor ?? 1
+        let scale = geometry.scale
         let layout = ClockLayout(size: bounds.size, scale: scale, zoom: zoom, style: style)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        for (index, card) in cards.enumerated() {
-            card.layer.frame = layout.frames[index]
-            card.layer.opacity = dimmed && style != .mono ? 0.48 : 1
+        var frames = layout.frames
+        if style == .mono {
+            // The separator is a narrow third tile. Its colon and slash share the exact
+            // timing of the two numbers, including when Space is released mid-slide.
+            frames.append(CGRect(x: layout.left.maxX, y: layout.left.minY,
+                                 width: layout.right.minX - layout.left.maxX, height: layout.left.height))
         }
-        if let separator {
-            let h = layout.left.height
-            let x = (layout.left.maxX + layout.right.minX) / 2
-            let path = CGMutablePath()
-            if preview == nil {
-                let r = max(1, (h * 0.022 * scale).rounded()) / scale
-                for y in [-h * 0.14, h * 0.14] {
-                    path.addEllipse(in: CGRect(x: -r, y: y - r, width: r * 2, height: r * 2))
-                }
-            } else {
-                // Month and day are not a time. Keep the slash inside the gap between the leaves.
-                path.move(to: CGPoint(x: -h * 0.074, y: -h * 0.26))
-                path.addLine(to: CGPoint(x: -h * 0.053, y: -h * 0.26))
-                path.addLine(to: CGPoint(x: h * 0.074, y: h * 0.26))
-                path.addLine(to: CGPoint(x: h * 0.053, y: h * 0.26))
-                path.closeSubpath()
-            }
-            separator.bounds = path.boundingBoxOfPath.insetBy(dx: -1, dy: -1)
-            separator.position = CGPoint(x: x, y: layout.left.midY)
-            separator.contentsScale = scale
-            separator.path = path
-            nightShade?.frame = bounds
-            nightShade?.opacity = dimmed ? 0.72 : 0
+        // Request the local display's cadence only for the life of a CA animation.
+        let maximum = Float(window?.screen?.maximumFramesPerSecond ?? 0)
+        let rate = maximum > 0
+            ? CAFrameRateRange(minimum: min(60, maximum), maximum: maximum, preferred: maximum)
+            : .default
+        for (card, frame) in zip(cards, frames) {
+            card.frameRate = rate
+            if card.layer.frame != frame { card.layer.frame = frame }
+        }
+        // A single dimmer avoids grouping each moving stack into a separate surface.
+        if dimmed {
+            nightShade.frame = bounds
+            nightShade.opacity = style == .mono ? 0.72 : 0.52
+            if nightShade.superlayer == nil { layer?.addSublayer(nightShade) }
+        } else {
+            nightShade.removeFromSuperlayer()
         }
 
-        // Scale the existing faces during a live resize. Share a single animation start time.
-        guard !inLiveResize else { return }
-        let left = preview?.month ?? reading.hours
-        let right = preview?.day ?? reading.minutes
-        let period = preview == nil ? reading.period : nil
-        let month = preview == nil ? nil : "MONTH"
-        let day = preview == nil ? nil : "DAY"
-        func show(_ index: Int, _ text: String, _ period: String?, _ caption: String?) {
-            cards[index].show(text, period: period, caption: caption, scale: scale,
-                              animated: animated, upward: upward, at: time)
+        // During live resizing, scale the previous images and redraw only on release.
+        guard !inLiveResize else { drawnGeometry = nil; return }
+        drawnGeometry = geometry
+        let visible = values(for: reading, date: preview)
+        let alternate = manualDate.map { values(for: reading, date: preview == nil ? $0 : nil) }
+        for (index, card) in cards.enumerated() {
+            card.show(visible[index], scale: scale, animated: animated, upward: upward, at: time)
+            if let alternate { card.prepare(alternate[index]) }
         }
+    }
+
+    private func values(for reading: ClockReading, date: MonthDay?) -> [CardValue] {
+        let left = date?.month ?? reading.hours
+        let right = date?.day ?? reading.minutes
+        let period = date == nil ? reading.period : nil
+        let month = date == nil ? nil : "MONTH"
+        let day = date == nil ? nil : "DAY"
         if style == .departures {
-            // The leftmost module is blank except for AM/PM at single-digit hours.
-            let dateLeaf = preview == nil ? nil : ""
-            show(0, String(left.dropLast()), period, month)
-            show(1, String(left.suffix(1)), nil, dateLeaf)
-            show(2, String(right.dropLast()), nil, day)
-            show(3, String(right.suffix(1)), nil, dateLeaf)
-        } else {
-            show(0, left, period, month)
-            show(1, right, nil, day)
+            // Even an unchanged digit travels with the date, without a repeated caption.
+            let dateLeaf = date == nil ? nil : ""
+            return [
+                CardValue(String(left.dropLast()), period: period, caption: month),
+                CardValue(String(left.suffix(1)), caption: dateLeaf),
+                CardValue(String(right.dropLast()), caption: day),
+                CardValue(String(right.suffix(1)), caption: dateLeaf)
+            ]
         }
+        var values = [CardValue(left, period: period, caption: month), CardValue(right, caption: day)]
+        if style == .mono { values.append(date == nil ? CardValue(":") : CardValue("/", caption: "")) }
+        return values
     }
 
     private func installStyle() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        cards.forEach { $0.layer.removeFromSuperlayer() }
-        separator?.removeFromSuperlayer()
-        nightShade?.removeFromSuperlayer()
-        separator = nil
-        nightShade = nil
-        cards = (0..<style.tileCount).map { _ in FlipCard(style: style) }
+        cards.forEach { $0.clearSpare(); $0.layer.removeFromSuperlayer() }
+        nightShade.removeFromSuperlayer()
+        let count = style.tileCount + (style == .mono ? 1 : 0)
+        cards = (0..<count).map { _ in FlipCard(style: style) }
         layer?.backgroundColor = (style == .mono ? NSColor.white : .black).cgColor
         for card in cards { layer?.addSublayer(card.layer) }
-        if style == .mono {
-            let mark = CAShapeLayer()
-            mark.fillColor = NSColor(white: 0.09, alpha: 1).cgColor
-            layer?.addSublayer(mark)
-            separator = mark
-            // Shade the paper and ink together so the card edges stay invisible.
-            let shade = CALayer()
-            shade.backgroundColor = NSColor.black.cgColor
-            shade.opacity = 0
-            layer?.addSublayer(shade)
-            nightShade = shade
-        }
     }
 
     override func mouseMoved(with event: NSEvent) {

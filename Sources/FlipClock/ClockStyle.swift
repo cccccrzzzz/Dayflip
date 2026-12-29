@@ -1,8 +1,30 @@
 import Foundation
 
 /// Stable values in UserDefaults. No view or artwork is loaded by the menu.
-enum ClockStyle: String, CaseIterable {
+enum ClockStyle: String, CaseIterable, Sendable {
     case classic, ghost, departures, mono, matrix, studio
+
+    enum Motion {
+        case flip, dissolve, slide, scan
+
+        func duration(forDate: Bool) -> TimeInterval {
+            switch self {
+            case .flip: forDate ? 0.30 : 0.50
+            case .dissolve: 0.20
+            case .slide: 0.24
+            case .scan: 0.27
+            }
+        }
+    }
+
+    var motion: Motion {
+        switch self {
+        case .classic, .departures, .studio: .flip
+        case .ghost: .dissolve
+        case .mono: .slide
+        case .matrix: .scan
+        }
+    }
 
     init(preference: String?) {
         self = preference.flatMap(Self.init(rawValue:)) ?? .classic
@@ -20,15 +42,6 @@ enum ClockStyle: String, CaseIterable {
     }
 
     var tileCount: Int { self == .departures ? 4 : 2 }
-
-    var cornerFraction: CGFloat {
-        switch self {
-        case .classic: 0.084
-        case .departures: 0.025
-        case .studio: 0.078
-        case .ghost, .mono, .matrix: 0
-        }
-    }
 
     func neighbor(previous: Bool) -> Self {
         let choices = Self.allCases

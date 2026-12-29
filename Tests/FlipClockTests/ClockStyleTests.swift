@@ -54,7 +54,7 @@ final class ClockStyleTests: XCTestCase {
                 XCTAssertEqual(image.bitsPerPixel, 8)
                 if style == .matrix { XCTAssertEqual(image.colorSpace?.model, .indexed) }
             }
-            XCTAssertEqual(layer.sublayers?.count, style.tileCount + (style == .mono ? 2 : 0))
+            XCTAssertEqual(layer.sublayers?.count, style.tileCount + (style == .mono ? 1 : 0))
             XCTAssertEqual(clock.accessibilityValue() as? String, time.accessibilityText)
             try savePreview(layer, as: "style-\(style.rawValue)")
             clock.display(am, animate: false)
@@ -65,11 +65,8 @@ final class ClockStyleTests: XCTestCase {
             clock.display(time, animate: false, dimmed: true)
             try savePreview(layer, as: "night-\(style.rawValue)")
             XCTAssertTrue(tiles.allSatisfy { $0.sublayers?.first == nil })
-            if style == .mono {
-                XCTAssertEqual(layer.sublayers?.last?.opacity, 0.72)
-            } else {
-                XCTAssertTrue(tiles.allSatisfy { $0.opacity == 0.48 })
-            }
+            XCTAssertEqual(layer.sublayers?.last?.opacity, style == .mono ? 0.72 : 0.52)
+            XCTAssertTrue(tiles.allSatisfy { $0.opacity == 1 })
         }
     }
 
@@ -84,17 +81,18 @@ final class ClockStyleTests: XCTestCase {
         clock.display(time, animate: true, previewDate: date, dimmed: true)
         clock.style = .mono
         XCTAssertEqual(clock.accessibilityValue() as? String, StatusDate.title(for: date))
-        let mark = try XCTUnwrap(layer.sublayers?[2] as? CAShapeLayer)
-        let slash = try XCTUnwrap(mark.path?.boundingBox)
+        let mark = try XCTUnwrap(layer.sublayers?[2])
+        let slash = try XCTUnwrap(mark.contents as AnyObject?)
         XCTAssertEqual(layer.sublayers?.last?.opacity, 0.72)
         clock.display(time, animate: true, dimmed: true)
-        let colon = try XCTUnwrap(mark.path?.boundingBox)
-        XCTAssertLessThan(colon.width, slash.width)
+        clock.display(time, animate: false, dimmed: true)
+        XCTAssertFalse(mark.contents as AnyObject? === slash)
         XCTAssertEqual(clock.accessibilityValue() as? String, time.accessibilityText)
         clock.style = .departures
         XCTAssertNil(mark.superlayer)
-        XCTAssertEqual(layer.sublayers?.count, 4)
-        XCTAssertTrue(layer.sublayers?.allSatisfy { $0.opacity == 0.48 && $0.contents != nil } == true)
+        XCTAssertEqual(layer.sublayers?.count, 5)
+        XCTAssertEqual(layer.sublayers?.last?.opacity, 0.52)
+        XCTAssertTrue(layer.sublayers?.prefix(4).allSatisfy { $0.opacity == 1 && $0.contents != nil } == true)
     }
 
     @MainActor

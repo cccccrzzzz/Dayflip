@@ -1,6 +1,5 @@
 import AppKit
 
-@MainActor
 enum MatrixArtwork {
     // Digits 0 through 9, each nine columns wide, separated by a single space.
     private static let rows = [

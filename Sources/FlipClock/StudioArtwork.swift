@@ -1,6 +1,5 @@
 import AppKit
 
-@MainActor
 enum StudioArtwork {
     static func draw(_ c: CGContext, text: String, period: String?, caption: String?) {
         let canvas = CGRect(x: 0, y: 0, width: 1000, height: 1000)

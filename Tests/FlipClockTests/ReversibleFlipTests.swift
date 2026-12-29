@@ -14,7 +14,9 @@ final class ReversibleFlipTests: XCTestCase {
         let stack = try XCTUnwrap(card.layer.sublayers?.first)
         XCTAssertEqual(stack.speed, 1)
         let origin = stack.convertTime(start, from: nil)
-        for (i, delta) in [0.11, 0.16, 0.38, 0.43, 0.52].enumerated() {
+        let duration = ClockStyle.classic.motion.duration(forDate: true)
+        for (i, fraction) in [0.22, 0.32, 0.76, 0.86, 1.04].enumerated() {
+            let delta = fraction * duration
             let t = start + delta
             let before = stack.convertTime(t, from: nil)
             let up = i.isMultiple(of: 2)
@@ -24,7 +26,7 @@ final class ReversibleFlipTests: XCTestCase {
             XCTAssertEqual(stack.speed, up ? -1 : 1)
             XCTAssertEqual(stack.convertTime(t, from: nil), before, accuracy: 0.0001)
             XCTAssertGreaterThan(before, origin)
-            XCTAssertLessThan(before, origin + 0.5)
+            XCTAssertLessThan(before, origin + duration)
         }
         // A nonanimated update (e.g. Reduce Motion) settles on the actual target.
         card.show("59", scale: 1, animated: false)

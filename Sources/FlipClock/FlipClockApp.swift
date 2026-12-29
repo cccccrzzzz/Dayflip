@@ -108,6 +108,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var idleMinutes = 5
     private var zoom = 0
     private var minuteTimer: Timer?
+    private var dateRequest: Task<Void, Never>?
     private var cursorTimer: Timer?
     private let defaults = UserDefaults.standard
     private var use24Hour = true
@@ -189,6 +190,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     private func removePanel(_ id: Int) {
         guard let panel = panels.removeValue(forKey: id) else { return }
+        (panel.contentView as? ClockView)?.endManualSession()
         panel.delegate = nil
         panel.orderOut(nil)
         panel.close()
@@ -211,6 +213,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             syncScreens(NSScreen.screens)
         } else {
             clearPanels()
+            (window.contentView as? ClockView)?.endManualSession()
             NSApp.setActivationPolicy(.regular)
         }
         updatePresentation()
@@ -257,6 +260,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     private func stopClock() {
+        dateRequest?.cancel()
+        dateRequest = nil
         minuteTimer?.invalidate()
         minuteTimer = nil
         cursorTimer?.invalidate()
@@ -285,7 +290,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             backing: .buffered, defer: false
         )
         self.window = window
-        window.onDateChange = { [weak self] animate in self?.refresh(animate: animate) }
+        window.onDateChange = { [weak self] animate in self?.changeDate(animate: animate) }
         window.onModeChange = { [weak self] in self?.manualModeChanged() }
         window.onCycleStyle = { [weak self] previous in
             guard let self else { return }
@@ -321,6 +326,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
+        (window.contentView as? ClockView)?.endManualSession()
         self.window = nil
         clearPanels()
         updatePresentation()
@@ -362,23 +368,48 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         refresh(animate: clocks.contains { $0.window?.occlusionState.contains(.visible) == true })
     }
 
+    private func changeDate(animate: Bool) {
+        dateRequest?.cancel()
+        dateRequest = nil
+        guard let window else { return }
+        let faces = clocks
+        guard faces.contains(where: { $0.isShowingDate != window.showingDate }) else { return }
+        // A key can arrive immediately after a style or size change. Wait off the
+        // event path for the whole group, cancelling obsolete requests on key-up.
+        let jobs = faces.flatMap(\.preparations)
+        if animate, !jobs.isEmpty {
+            dateRequest = Task { [weak self] in
+                for job in jobs {
+                    await job.value
+                    if Task.isCancelled { return }
+                }
+                self?.dateRequest = nil
+                self?.changeDate(animate: true)
+            }
+            return
+        }
+        refresh(animate: animate)
+    }
+
     private func refresh(animate: Bool) {
         let faces = clocks
         guard !faces.isEmpty else { return }
         let now = Date()
-        minuteTimer?.invalidate()
-        let timer = Timer(
-            fireAt: ClockReading.nextMinute(after: now), interval: 0,
-            target: self, selector: #selector(tick), userInfo: nil, repeats: false
-        )
-        RunLoop.main.add(timer, forMode: .common)
-        minuteTimer = timer
+        let nextMinute = ClockReading.nextMinute(after: now)
+        if minuteTimer?.isValid != true || minuteTimer?.fireDate != nextMinute {
+            minuteTimer?.invalidate()
+            let timer = Timer(fireAt: nextMinute, interval: 0, target: self,
+                              selector: #selector(tick), userInfo: nil, repeats: false)
+            RunLoop.main.add(timer, forMode: .common)
+            minuteTimer = timer
+        }
         let reading = ClockReading(date: now, use24Hour: use24Hour)
         let date = window?.showingDate == true ? now : nil
         let dimmed = nightDimming && StatusDate.isNight(at: now)
         let start = CACurrentMediaTime()
         for face in faces {
-            face.display(reading, animate: animate, previewDate: date, dimmed: dimmed, at: start)
+            face.display(reading, animate: animate, previewDate: date, dimmed: dimmed,
+                         prepareDate: window?.isImmersive == true ? now : nil, at: start)
         }
     }
 

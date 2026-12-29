@@ -2,12 +2,7 @@ import AppKit
 import CoreText
 
 /// One split-flap module, drawn in a 600 × 1000 design space with the pivot at y = 500.
-@MainActor
 enum DeparturesArtwork {
-    private static let figureFont = NSFont.systemFont(
-        ofSize: 720, weight: .bold, width: .compressed
-    ) as CTFont
-    private static let labelFont = NSFont.systemFont(ofSize: 100, weight: .bold, width: .condensed)
     private static let graySpace = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
 
     static func draw(_ c: CGContext, text: String, period: String?, caption: String?) {
@@ -46,6 +41,7 @@ enum DeparturesArtwork {
 
         drawFigure(text, in: c)
         if let label = caption ?? period, !label.isEmpty {
+            let labelFont = NSFont.systemFont(ofSize: 100, weight: .bold, width: .condensed)
             CardArtwork.typeset(
                 label, font: labelFont, in: CGRect(x: 56, y: 891, width: 488, height: 61),
                 gray: 0.80, context: c, tracking: 5
@@ -72,6 +68,7 @@ enum DeparturesArtwork {
     }
 
     private static func glyph(_ character: UniChar) -> CGPath? {
+        let figureFont = NSFont.systemFont(ofSize: 720, weight: .bold, width: .compressed) as CTFont
         var code = character
         var index: CGGlyph = 0
         guard CTFontGetGlyphsForCharacters(figureFont, &code, &index, 1) else { return nil }
