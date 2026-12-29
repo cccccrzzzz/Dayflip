@@ -6,7 +6,7 @@ enum FlipClockApp {
     static func main() {
         let app = NSApplication.shared
         let delegate = ClockController()
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy(.accessory)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }
@@ -25,23 +25,117 @@ private final class ClockWindow: NSWindow {
 
 @MainActor
 final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
-    private let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
-    private var window: NSWindow!
+    private var window: ClockWindow?
+    private var overlay: IdlePanel?
+    private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
+    private let monitor = IdleMonitor()
+    private let displayMenu = NSMenu(title: "显示")
+    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private static let durations = [0, 1, 2, 3, 5, 10, 15, 30]
+    private var idleMinutes = 5
+    private var zoom = 0
     private var minuteTimer: Timer?
     private var cursorTimer: Timer?
     private let defaults = UserDefaults.standard
     private var use24Hour = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["use24Hour": true])
+        defaults.register(defaults: ["use24Hour": true, "idleMinutes": 5])
         use24Hour = defaults.bool(forKey: "use24Hour")
         let range = ClockView.zoomRange
-        clock.zoom = min(range.upperBound, max(range.lowerBound, defaults.integer(forKey: "zoom")))
-        window = ClockWindow(
+        zoom = min(range.upperBound, max(range.lowerBound, defaults.integer(forKey: "zoom")))
+        let stored = defaults.integer(forKey: "idleMinutes")
+        idleMinutes = Self.durations.contains(stored) ? stored : 5
+        installMenus()
+        monitor.show = { [weak self] in self?.showOverlay() }
+        monitor.dismiss = { [weak self] in self?.dismissOverlay() }
+        monitor.delay = TimeInterval(idleMinutes * 60)
+
+        let center = NotificationCenter.default
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            center.addObserver(self, selector: #selector(resync), name: name, object: nil)
+        }
+        center.addObserver(self, selector: #selector(dismissOverlay),
+                           name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(resync), name: NSWorkspace.didWakeNotification, object: nil
+        )
+        if CommandLine.arguments.contains("--windowed") { openManual(fullScreen: false) }
+        if CommandLine.arguments.contains("--fullscreen") { openManual(fullScreen: true) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+        } else if overlay == nil {
+            // Finish handling the reopen request before menu tracking starts.
+            DispatchQueue.main.async { [weak self] in
+                self?.status.button?.performClick(nil)
+            }
+        }
+        return false
+    }
+
+    @objc private func showOverlay() {
+        guard window == nil, overlay == nil else { return }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? NSScreen.main else {
+            monitor.mode = .waiting
+            return
+        }
+        let face = ClockView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        face.zoom = zoom
+        let panel = IdlePanel(screen: screen, clock: face)
+        panel.onDismiss = { [weak self] in self?.dismissOverlay() }
+        panel.delegate = self
+        overlay = panel
+        refresh(animate: false)
+        panel.makeKeyAndOrderFront(nil)
+        guard overlay === panel else { return }
+        NSCursor.setHiddenUntilMouseMoves(true)
+        monitor.mode = .overlay
+    }
+
+    @objc private func dismissOverlay() {
+        guard let panel = overlay else { return }
+        overlay = nil
+        panel.delegate = nil
+        panel.orderOut(nil)
+        panel.close()
+        stopClock()
+        monitor.mode = .waiting
+    }
+
+    private func stopClock() {
+        minuteTimer?.invalidate()
+        minuteTimer = nil
+        cursorTimer?.invalidate()
+        cursorTimer = nil
+        NSCursor.setHiddenUntilMouseMoves(false)
+    }
+
+    @objc private func showManual() { openManual(fullScreen: true) }
+
+    private func openManual(fullScreen: Bool) {
+        dismissOverlay()
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            if fullScreen && !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            return
+        }
+        monitor.mode = .manual
+        NSApp.setActivationPolicy(.regular)
+        let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
+        clock.zoom = zoom
+        clock.menu = displayMenu.copy() as? NSMenu
+        clock.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
+        let window = ClockWindow(
             contentRect: clock.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+        self.window = window
         window.title = "翻页时钟"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -56,24 +150,19 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         window.acceptsMouseMovedEvents = true
         window.delegate = self
         window.center()
-        installMenus()
-
-        let center = NotificationCenter.default
-        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
-            center.addObserver(self, selector: #selector(resync), name: name, object: nil)
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(resync), name: NSWorkspace.didWakeNotification, object: nil
-        )
         refresh(animate: false)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        if !CommandLine.arguments.contains("--windowed") {
-            window.toggleFullScreen(nil)
-        }
+        if fullScreen { window.toggleFullScreen(nil) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func windowWillClose(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window else { return }
+        self.window = nil
+        stopClock()
+        NSApp.setActivationPolicy(.accessory)
+        monitor.mode = .waiting
+    }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard window != nil else { return }
@@ -86,10 +175,11 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func tick() {
-        refresh(animate: window.occlusionState.contains(.visible))
+        refresh(animate: clock?.window?.occlusionState.contains(.visible) == true)
     }
 
     private func refresh(animate: Bool) {
+        guard let clock else { return }
         let now = Date()
         minuteTimer?.invalidate()
         let timer = Timer(
@@ -111,12 +201,16 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        if let overlay, notification.object as? NSWindow === overlay {
+            dismissOverlay()
+            return
+        }
         cursorTimer?.invalidate()
         NSCursor.setHiddenUntilMouseMoves(false)
     }
 
     private func scheduleCursorHide() {
-        guard window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
+        guard let window, window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
         if let cursorTimer, cursorTimer.isValid {
             cursorTimer.fireDate = Date(timeIntervalSinceNow: 2)
             return
@@ -127,7 +221,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func hideCursor() {
-        guard window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
+        guard let window, window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
         NSCursor.setHiddenUntilMouseMoves(true)
     }
 
@@ -139,7 +233,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "退出翻页时钟", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
-        let view = NSMenu(title: "显示")
+        let view = displayMenu
         bar.addItem(withTitle: "显示", action: nil, keyEquivalent: "").submenu = view
         func add(_ title: String, _ action: Selector, _ key: String) {
             let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
@@ -155,22 +249,61 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         add("进入全屏", #selector(toggleFullScreen), "f")
         view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = bar
-        clock.menu = view.copy() as? NSMenu
-        clock.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
+        status.button?.image = StatusIcon.make()
+        status.button?.toolTip = "翻页时钟"
+        status.button?.setAccessibilityLabel("翻页时钟")
+        let menu = NSMenu(title: "翻页时钟")
+        func command(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        command("立即预览", #selector(showOverlay))
+        command("打开全屏时钟", #selector(showManual))
+        menu.addItem(.separator())
+        let times = NSMenu(title: "空闲后显示")
+        for minutes in Self.durations {
+            let title = minutes == 0 ? "从不" : "\(minutes) 分钟"
+            let item = times.addItem(withTitle: title, action: #selector(changeDelay(_:)), keyEquivalent: "")
+            item.tag = minutes
+            item.target = self
+        }
+        menu.addItem(withTitle: "空闲后显示", action: nil, keyEquivalent: "").submenu = times
+        command("24 小时制", #selector(toggleFormat))
+        let size = NSMenu(title: "时钟大小")
+        for (title, action) in [("放大", #selector(zoomIn)), ("缩小", #selector(zoomOut)),
+                                ("恢复默认大小", #selector(resetZoom))] {
+            size.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.addItem(withTitle: "时钟大小", action: nil, keyEquivalent: "").submenu = size
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出翻页时钟", action: #selector(NSApplication.terminate(_:)),
+                     keyEquivalent: "q").target = NSApp
+        status.menu = menu
+    }
+
+    @objc private func changeDelay(_ item: NSMenuItem) {
+        guard Self.durations.contains(item.tag) else { return }
+        idleMinutes = item.tag
+        defaults.set(idleMinutes, forKey: "idleMinutes")
+        monitor.delay = TimeInterval(idleMinutes * 60)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(showOverlay):
+            return window == nil && overlay == nil
+        case #selector(changeDelay(_:)):
+            menuItem.state = menuItem.tag == idleMinutes ? .on : .off
         case #selector(toggleFormat):
             menuItem.state = use24Hour ? .on : .off
         case #selector(toggleFullScreen):
-            menuItem.title = window.styleMask.contains(.fullScreen) ? "退出全屏" : "进入全屏"
+            menuItem.title = window?.styleMask.contains(.fullScreen) == true ? "退出全屏" : "进入全屏"
+            return window != nil
         case #selector(zoomIn):
-            return clock.zoom < ClockView.zoomRange.upperBound
+            return zoom < ClockView.zoomRange.upperBound
         case #selector(zoomOut):
-            return clock.zoom > ClockView.zoomRange.lowerBound
+            return zoom > ClockView.zoomRange.lowerBound
         case #selector(resetZoom):
-            return clock.zoom != 0
+            return zoom != 0
         default: break
         }
         return true
@@ -182,14 +315,15 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         resync()
     }
 
-    @objc private func toggleFullScreen() { window.toggleFullScreen(nil) }
-    @objc private func zoomIn() { setZoom(clock.zoom + 1) }
-    @objc private func zoomOut() { setZoom(clock.zoom - 1) }
+    @objc private func toggleFullScreen() { window?.toggleFullScreen(nil) }
+    @objc private func zoomIn() { setZoom(zoom + 1) }
+    @objc private func zoomOut() { setZoom(zoom - 1) }
     @objc private func resetZoom() { setZoom(0) }
 
     private func setZoom(_ zoom: Int) {
         guard ClockView.zoomRange.contains(zoom) else { return }
-        clock.zoom = zoom
+        self.zoom = zoom
+        clock?.zoom = zoom
         defaults.set(zoom, forKey: "zoom")
     }
 }
