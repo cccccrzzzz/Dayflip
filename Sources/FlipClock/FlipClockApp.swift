@@ -143,7 +143,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         return false
     }
 
-    @objc private func showOverlay() {
+    private func showOverlay() {
         guard window == nil, overlay == nil else { return }
         dayButton.hideDateCard()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
@@ -362,7 +362,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         func command(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        command("立即预览", #selector(showOverlay))
         command("打开全屏时钟", #selector(showManual))
         menu.addItem(.separator())
         let times = NSMenu(title: "空闲后显示")
@@ -407,8 +406,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             return idleMinutes > 0
         case #selector(toggleNightDimming):
             menuItem.state = nightDimming ? .on : .off
-        case #selector(showOverlay):
-            return window == nil && overlay == nil
         case #selector(changeDelay(_:)):
             menuItem.state = menuItem.tag == idleMinutes ? .on : .off
         case #selector(toggleFormat):
