@@ -8,8 +8,31 @@ final class IdleMonitor: NSObject {
 
     var show: () -> Void = {}
     var dismiss: () -> Void = {}
-    var delay: TimeInterval = 0 { didSet { schedule() } }
+    var delay: TimeInterval = 0 {
+        didSet {
+            if delay == 0 { preferences.removeObject(forKey: Self.pauseKey) }
+            schedule()
+        }
+    }
     var mode: Mode = .waiting { didSet { schedule() } }
+    var isSuspended: Bool { !suspended.isEmpty }
+
+    private static let pauseKey = "automaticDisplayPausedUntil"
+    private let preferences: UserDefaults
+    var pausedUntil: Date? {
+        get {
+            guard let date = preferences.object(forKey: Self.pauseKey) as? Date else { return nil }
+            guard date > Date() else {
+                preferences.removeObject(forKey: Self.pauseKey)
+                return nil
+            }
+            return date
+        }
+        set {
+            preferences.set(newValue, forKey: Self.pauseKey)
+            schedule()
+        }
+    }
 
     private var timer: Timer?
     private var suspended = Set<Notification.Name>()
@@ -20,7 +43,8 @@ final class IdleMonitor: NSObject {
         NSWorkspace.sessionDidResignActiveNotification: NSWorkspace.sessionDidBecomeActiveNotification,
     ]
 
-    override init() {
+    init(preferences: UserDefaults = .standard) {
+        self.preferences = preferences
         super.init()
         let workspace = NSWorkspace.shared.notificationCenter
         for (sleep, wake) in sleepEvents {
@@ -31,10 +55,17 @@ final class IdleMonitor: NSObject {
         let distributed = DistributedNotificationCenter.default()
         distributed.addObserver(self, selector: #selector(suspend), name: Self.lock, object: nil)
         distributed.addObserver(self, selector: #selector(resume), name: Self.unlock, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clockChanged), name: .NSSystemClockDidChange, object: nil
+        )
     }
 
     private static let lock = Notification.Name("com.apple.screenIsLocked")
     private static let unlock = Notification.Name("com.apple.screenIsUnlocked")
+
+    @objc private func clockChanged() {
+        if mode == .waiting { schedule() }
+    }
 
     @objc private func suspend(_ event: Notification) {
         suspended.insert(event.name)
@@ -56,7 +87,7 @@ final class IdleMonitor: NSObject {
         guard suspended.isEmpty else { return }
         switch mode {
         case .waiting:
-            if delay > 0 { checkAfter(delay) }
+            if delay > 0 { checkAfter(max(0.25, pausedUntil?.timeIntervalSinceNow ?? delay)) }
         case .manual:
             break
         case .overlay:
@@ -76,6 +107,10 @@ final class IdleMonitor: NSObject {
 
     @objc private func check() {
         guard suspended.isEmpty else { return }
+        if mode == .waiting, let end = pausedUntil {
+            checkAfter(max(0.25, end.timeIntervalSinceNow))
+            return
+        }
         // kCGAnyInputEventType is a C macro with the value ~0.
         guard let anyInput = CGEventType(rawValue: UInt32.max) else { return }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)

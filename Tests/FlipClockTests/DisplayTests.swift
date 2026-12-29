@@ -77,19 +77,23 @@ final class DisplayTests: XCTestCase {
             XCTAssertTrue(cards.allSatisfy { $0.contents != nil })
             XCTAssertEqual(clock.accessibilityValue() as? String, reading.accessibilityText)
 
-            if let folder = ProcessInfo.processInfo.environment["FLIPCLOCK_PREVIEWS"] {
-                let directory = URL(fileURLWithPath: folder, isDirectory: true)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let context = try XCTUnwrap(CGContext(
-                    data: nil, width: Int(size.width), height: Int(size.height),
-                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-                ))
-                layer.render(in: context)
-                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
-                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: directory.appendingPathComponent("\(hour)-\(minute).png"))
-            }
+            try savePreview(layer, as: "\(hour)-\(minute)")
         }
     }
+}
+
+@MainActor
+func savePreview(_ layer: CALayer, as name: String) throws {
+    guard let folder = ProcessInfo.processInfo.environment["FLIPCLOCK_PREVIEWS"] else { return }
+    let directory = URL(fileURLWithPath: folder, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let context = try XCTUnwrap(CGContext(
+        data: nil, width: Int(layer.bounds.width), height: Int(layer.bounds.height),
+        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ))
+    layer.render(in: context)
+    let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+    let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    try png.write(to: directory.appendingPathComponent("\(name).png"))
 }

@@ -8,7 +8,7 @@ enum CardArtwork {
     private static let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
     private static let marker = NSFont.systemFont(ofSize: 103, weight: .bold, width: .condensed) as CTFont
 
-    static func render(_ text: String, period: String?, pixels: CGSize) -> CGImage? {
+    static func render(_ text: String, period: String?, caption: String? = nil, pixels: CGSize) -> CGImage? {
         guard pixels.width >= 2, pixels.height >= 2,
             let context = CGContext(
                 data: nil, width: Int(pixels.width), height: Int(pixels.height),
@@ -41,9 +41,21 @@ enum CardArtwork {
 
         // Variable system fonts can have overlapping contours within a letter.
         if let period {
-            context.addPath(periodMark(period))
+            context.addPath(labelPath(period))
             context.setFillColor(gray: 0.877, alpha: 1)
             context.fillPath(using: .winding)
+        }
+        if let caption {
+            let path = labelPath(caption, spacing: 19)
+            let box = path.boundingBoxOfPath
+            context.saveGState()
+            context.translateBy(x: 500, y: 940)
+            context.scaleBy(x: 0.52, y: 0.52)
+            context.translateBy(x: -box.midX, y: -box.midY)
+            context.addPath(path)
+            context.setFillColor(gray: 0.60, alpha: 1)
+            context.fillPath(using: .winding)
+            context.restoreGState()
         }
 
         context.setFillColor(gray: 0, alpha: 0.025)
@@ -54,7 +66,7 @@ enum CardArtwork {
         return context.makeImage()
     }
 
-    private static func periodMark(_ text: String) -> CGPath {
+    private static func labelPath(_ text: String, spacing: CGFloat = 5) -> CGPath {
         let characters = Array(text.utf16)
         var glyphs = [CGGlyph](repeating: 0, count: characters.count)
         CTFontGetGlyphsForCharacters(marker, characters, &glyphs, characters.count)
@@ -64,7 +76,7 @@ enum CardArtwork {
             guard let path = CTFontCreatePathForGlyph(marker, glyph, nil) else { continue }
             let box = path.boundingBoxOfPath
             label.addPath(path, transform: .init(translationX: x - box.minX, y: 800))
-            x += box.width + 5
+            x += box.width + spacing
         }
         return label
     }

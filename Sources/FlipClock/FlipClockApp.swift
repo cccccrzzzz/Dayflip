@@ -13,8 +13,29 @@ enum DayflipApp {
 }
 
 /// Route Escape before the first responder tries to cancel editing.
-private final class ClockWindow: NSWindow {
+final class ClockWindow: NSWindow {
+    private(set) var showingDate = false
+    var onDateChange: ((_ animate: Bool) -> Void)?
+
+    func endDatePreview(animate: Bool = false) {
+        guard showingDate else { return }
+        showingDate = false
+        onDateChange?(animate)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyUp, event.keyCode == 49, showingDate {
+            endDatePreview(animate: true)
+            return
+        }
+        if event.type == .keyDown, event.keyCode == 49, styleMask.contains(.fullScreen),
+           event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
+            if !event.isARepeat && !showingDate {
+                showingDate = true
+                onDateChange?(true)
+            }
+            return
+        }
         if event.type == .keyDown, event.keyCode == 53, styleMask.contains(.fullScreen) {
             if !event.isARepeat { toggleFullScreen(nil) }
             return
@@ -31,8 +52,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
     private let monitor = IdleMonitor()
     private let displayMenu = NSMenu(title: "显示")
-    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var dateTimer: Timer?
+    private lazy var dayButton = DayButton(name: appName)
     private static let durations = [0, 1, 2, 3, 5, 10, 15, 30]
     private var idleMinutes = 5
     private var zoom = 0
@@ -40,15 +60,18 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var cursorTimer: Timer?
     private let defaults = UserDefaults.standard
     private var use24Hour = true
+    private var nightDimming = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["use24Hour": true, "idleMinutes": 5])
+        defaults.register(defaults: ["use24Hour": true, "idleMinutes": 5, "nightDimming": true])
         use24Hour = defaults.bool(forKey: "use24Hour")
+        nightDimming = defaults.bool(forKey: "nightDimming")
         let range = ClockView.zoomRange
         zoom = min(range.upperBound, max(range.lowerBound, defaults.integer(forKey: "zoom")))
         let stored = defaults.integer(forKey: "idleMinutes")
         idleMinutes = Self.durations.contains(stored) ? stored : 5
         installMenus()
+        dayButton.canAnimate = { [weak self] in self?.monitor.isSuspended == false }
         monitor.show = { [weak self] in self?.showOverlay() }
         monitor.dismiss = { [weak self] in self?.dismissOverlay() }
         monitor.delay = TimeInterval(idleMinutes * 60)
@@ -64,6 +87,11 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                 self, selector: #selector(resync), name: name, object: nil
             )
         }
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(resetPreview), name: name, object: nil
+            )
+        }
         if CommandLine.arguments.contains("--windowed") { openManual(fullScreen: false) }
         if CommandLine.arguments.contains("--fullscreen") { openManual(fullScreen: true) }
     }
@@ -74,7 +102,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         } else if overlay == nil {
             // Finish handling the reopen request before menu tracking starts.
             DispatchQueue.main.async { [weak self] in
-                self?.status.button?.performClick(nil)
+                self?.dayButton.openMenu()
             }
         }
         return false
@@ -140,6 +168,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             backing: .buffered, defer: false
         )
         self.window = window
+        window.onDateChange = { [weak self] animate in self?.refresh(animate: animate) }
         window.title = appName
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -175,24 +204,12 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func resync() {
-        updateStatusDate()
+        dayButton.refresh()
         refresh(animate: false)
     }
 
-    @objc private func updateStatusDate() {
-        let now = Date()
-        let title = StatusDate.title(for: now)
-        status.button?.image = StatusIcon.make(dayNumber: StatusDate.dayNumber(for: now))
-        status.button?.toolTip = "\(appName) · \(title)"
-        status.button?.setAccessibilityLabel("\(appName)，\(title)")
-
-        dateTimer?.invalidate()
-        let timer = Timer(
-            fireAt: StatusDate.nextUpdate(after: now), interval: 0,
-            target: self, selector: #selector(updateStatusDate), userInfo: nil, repeats: false
-        )
-        RunLoop.main.add(timer, forMode: .common)
-        dateTimer = timer
+    @objc private func resetPreview() {
+        window?.endDatePreview()
     }
 
     @objc private func tick() {
@@ -209,7 +226,11 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         )
         RunLoop.main.add(timer, forMode: .common)
         minuteTimer = timer
-        clock.display(ClockReading(date: now, use24Hour: use24Hour), animate: animate)
+        clock.display(
+            ClockReading(date: now, use24Hour: use24Hour), animate: animate,
+            previewDate: window?.showingDate == true ? now : nil,
+            dimmed: nightDimming && StatusDate.isNight(at: now)
+        )
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
@@ -217,6 +238,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
+        resetPreview()
         cursorTimer?.invalidate()
         NSCursor.setHiddenUntilMouseMoves(false)
     }
@@ -226,6 +248,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             dismissOverlay()
             return
         }
+        resetPreview()
         cursorTimer?.invalidate()
         NSCursor.setHiddenUntilMouseMoves(false)
     }
@@ -262,16 +285,19 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             item.target = self
         }
         add("24 小时制", #selector(toggleFormat), "h")
+        add("夜间调暗（22:00–07:00）", #selector(toggleNightDimming), "")
         view.addItem(.separator())
         add("放大", #selector(zoomIn), "=")
         add("缩小", #selector(zoomOut), "-")
         add("恢复默认大小", #selector(resetZoom), "0")
         view.addItem(.separator())
         add("进入全屏", #selector(toggleFullScreen), "f")
+        let tip = NSMenuItem(title: "全屏时按住空格查看日期", action: nil, keyEquivalent: "")
+        tip.isEnabled = false
+        view.addItem(tip)
         view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = bar
-        updateStatusDate()
-        let menu = NSMenu(title: appName)
+        let menu = dayButton.menu
         func command(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
@@ -286,7 +312,10 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             item.target = self
         }
         menu.addItem(withTitle: "空闲后显示", action: nil, keyEquivalent: "").submenu = times
+        command("暂停自动显示 1 小时", #selector(togglePause))
+        menu.addItem(.separator())
         command("24 小时制", #selector(toggleFormat))
+        command("夜间调暗（22:00–07:00）", #selector(toggleNightDimming))
         let size = NSMenu(title: "时钟大小")
         for (title, action) in [("放大", #selector(zoomIn)), ("缩小", #selector(zoomOut)),
                                 ("恢复默认大小", #selector(resetZoom))] {
@@ -296,7 +325,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
-        status.menu = menu
     }
 
     @objc private func changeDelay(_ item: NSMenuItem) {
@@ -308,6 +336,16 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(togglePause):
+            if let end = monitor.pausedUntil {
+                let time = ClockReading(date: end, use24Hour: use24Hour).accessibilityText
+                menuItem.title = "恢复自动显示（原定 \(time)）"
+            } else {
+                menuItem.title = "暂停自动显示 1 小时"
+            }
+            return idleMinutes > 0
+        case #selector(toggleNightDimming):
+            menuItem.state = nightDimming ? .on : .off
         case #selector(showOverlay):
             return window == nil && overlay == nil
         case #selector(changeDelay(_:)):
@@ -331,7 +369,18 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     @objc private func toggleFormat() {
         use24Hour.toggle()
         defaults.set(use24Hour, forKey: "use24Hour")
-        resync()
+        refresh(animate: false)
+    }
+
+    @objc private func togglePause() {
+        guard idleMinutes > 0 else { return }
+        monitor.pausedUntil = monitor.pausedUntil == nil ? Date(timeIntervalSinceNow: 3600) : nil
+    }
+
+    @objc private func toggleNightDimming() {
+        nightDimming.toggle()
+        defaults.set(nightDimming, forKey: "nightDimming")
+        refresh(animate: false)
     }
 
     @objc private func toggleFullScreen() { window?.toggleFullScreen(nil) }

@@ -9,17 +9,17 @@ final class FlipCard {
     private var label: String?
     private var sizeInPixels: CGSize = .zero
 
-    func show(_ text: String, period: String? = nil, scale: CGFloat, animated: Bool) {
+    func show(_ text: String, period: String? = nil, caption: String? = nil, scale: CGFloat, animated: Bool) {
         let pixels = CGSize(
             width: (layer.bounds.width * scale).rounded(),
             height: (layer.bounds.height * scale).rounded()
         )
-        let key = text + (period ?? "")
+        let key = text + (period ?? "") + (caption ?? "")
         guard label != key || sizeInPixels != pixels else {
             if !animated { finish() }
             return
         }
-        guard let image = CardArtwork.render(text, period: period, pixels: pixels) else { return }
+        guard let image = CardArtwork.render(text, period: period, caption: caption, pixels: pixels) else { return }
         let old = currentImage
         let shouldFlip = animated && pixels == sizeInPixels && transition == nil
         finish()

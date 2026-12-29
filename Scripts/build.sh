@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 swift build -c release
 bin="$(swift build -c release --show-bin-path)"
 product="$(plutil -extract CFBundleExecutable raw Resources/Info.plist)"
-app="$PWD/dist/$product.app"
+app="${DAYFLIP_OUTPUT_DIR:-$PWD/dist}/$product.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/$product" "$app/Contents/MacOS/$product"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"

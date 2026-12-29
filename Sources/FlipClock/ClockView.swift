@@ -26,6 +26,8 @@ final class ClockView: NSView {
     private let hours = FlipCard()
     private let minutes = FlipCard()
     private var reading: ClockReading?
+    private var preview: (month: String, day: String)?
+    private var dimmed = false
     var onMouseMoved: (() -> Void)?
     var zoom = 0 {
         didSet { needsLayout = true }
@@ -67,11 +69,15 @@ final class ClockView: NSView {
         needsLayout = true
     }
 
-    func display(_ next: ClockReading, animate: Bool) {
-        let shouldFlip = animate && reading.map(next.follows) == true
+    func display(_ next: ClockReading, animate: Bool, previewDate: Date? = nil, dimmed: Bool = false) {
+        let changedMode = (preview == nil) != (previewDate == nil)
+        let shouldFlip = animate && (changedMode || reading.map(next.follows) == true)
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         reading = next
-        setAccessibilityValue(next.accessibilityText)
+        self.dimmed = dimmed
+        preview = previewDate.map { StatusDate.monthDay(for: $0) }
+        setAccessibilityLabel(preview == nil ? "当前时间" : "今天的日期")
+        setAccessibilityValue(previewDate.map { StatusDate.title(for: $0) } ?? next.accessibilityText)
         render(animated: shouldFlip)
     }
 
@@ -84,10 +90,18 @@ final class ClockView: NSView {
         defer { CATransaction.commit() }
         hours.layer.frame = layout.left
         minutes.layer.frame = layout.right
+        // Dimming is local to the two faces. The system brightness never changes.
+        hours.layer.opacity = dimmed ? 0.48 : 1
+        minutes.layer.opacity = hours.layer.opacity
         // Let Core Animation scale the existing faces during a live resize.
         if !inLiveResize {
-            hours.show(reading.hours, period: reading.period, scale: scale, animated: animated)
-            minutes.show(reading.minutes, scale: scale, animated: animated)
+            if let preview {
+                hours.show(preview.month, caption: "MONTH", scale: scale, animated: animated)
+                minutes.show(preview.day, caption: "DAY", scale: scale, animated: animated)
+            } else {
+                hours.show(reading.hours, period: reading.period, scale: scale, animated: animated)
+                minutes.show(reading.minutes, scale: scale, animated: animated)
+            }
         }
     }
 
