@@ -100,46 +100,27 @@ final class PresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testIdleAndHoverPanelsCannotShowTitleBars() async throws {
+    func testIdlePanelCannotShowTitleBar() async throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
         let idle = ScreenPanel(screen: screen, clock: ClockView(frame: screen.frame), role: .idle)
-        let button = NSRect(x: screen.frame.midX, y: screen.frame.maxY - 22, width: 22, height: 22)
-        let card = DateCard(info: .init(Date()), anchor: button, screen: screen)
-        defer { idle.close(); card.close() }
-        for panel in [idle as NSPanel, card as NSPanel] {
-            XCTAssertFalse(panel.styleMask.contains(.titled))
-            XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-            XCTAssertNil(panel.standardWindowButton(.closeButton))
-        }
+        defer { idle.close() }
+        XCTAssertFalse(idle.styleMask.contains(.titled))
+        XCTAssertTrue(idle.styleMask.contains(.nonactivatingPanel))
+        XCTAssertNil(idle.standardWindowButton(.closeButton))
         XCTAssertEqual(idle.frame, screen.frame)
-        XCTAssertFalse(card.canBecomeKey)
-        XCTAssertTrue(card.acceptsMouseMovedEvents)
-        XCTAssertFalse(card.canBecomeMain)
-        XCTAssertLessThanOrEqual(card.frame.maxY, screen.visibleFrame.maxY - 5)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let glass = try XCTUnwrap(card.contentView as? NSGlassEffectView)
-            XCTAssertTrue(glass.contentView === card.calendarView)
-            XCTAssertEqual(glass.style, .regular)
-            XCTAssertNil(glass.tintColor)
-            XCTAssertEqual(glass.cornerRadius, DateCardView.radius)
-        }
-        #endif
     }
 
     @MainActor
-    func testPlacementOnSecondaryScreensAndAtEdges() async {
-        for screen in [NSRect(x: 0, y: 0, width: 1440, height: 900),
-                       NSRect(x: -1920, y: 300, width: 1920, height: 1080)] {
-            for x in [screen.minX, screen.midX, screen.maxX - 24] {
-                let button = NSRect(x: x, y: screen.maxY - 24, width: 24, height: 24)
-                let card = DateCard.placement(size: NSSize(width: 280, height: 294), below: button, within: screen)
-                XCTAssertTrue(screen.insetBy(dx: 8, dy: 8).contains(card))
-                XCTAssertEqual(button.minY - card.maxY, 6)
-                if x == screen.midX { XCTAssertEqual(button.midX, card.midX) }
-            }
-        }
+    func testCalendarUsesSystemPopoverWithoutExtraMaterial() async {
+        _ = NSApplication.shared
+        let card = DateCard(info: MonthCalendar(Date()))
+        XCTAssertFalse(card.isShown)
+        XCTAssertEqual(card.behavior, .applicationDefined)
+        XCTAssertEqual(card.animates, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        XCTAssertTrue(card.contentViewController?.view === card.calendarView)
+        XCTAssertEqual(card.contentSize, card.calendarView.frame.size)
+        XCTAssertNil(card.calendarView.appearance)
     }
 
     @MainActor
@@ -154,13 +135,17 @@ final class PresentationTests: XCTestCase {
         ] {
             let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: date + "T04:00:00Z"))
             let info = MonthCalendar(instant, timeZone: zone)
-            let screen = try XCTUnwrap(NSScreen.main)
-            let panel = DateCard(info: info, anchor: NSRect(x: 500, y: screen.frame.maxY - 28,
-                                                          width: 22, height: 28), screen: screen)
-            defer { panel.close() }
-            let view = panel.calendarView
+            let card = DateCard(info: info)
+            let view = card.calendarView
             XCTAssertEqual(view.frame.height, CGFloat(90 + rows * 34))
-            XCTAssertEqual(view.frame.size, panel.frame.size)
+            XCTAssertEqual(view.frame.size, card.contentSize)
+            // AppKit insets the calendar within the popover window. Exercise
+            // conversion from window coordinates without showing UI in tests.
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 340),
+                                styleMask: .borderless, backing: .buffered, defer: false)
+            defer { panel.close() }
+            panel.contentView?.addSubview(view)
+            view.setFrameOrigin(NSPoint(x: 20, y: 21))
             XCTAssertNil(view.day(at: NSPoint(x: 20, y: view.frame.height - 22)))
             if info.firstColumn != 0 {
                 XCTAssertNil(view.day(at: NSPoint(x: 28, y: view.center(for: 1).y)))
@@ -171,7 +156,8 @@ final class PresentationTests: XCTestCase {
                 XCTAssertEqual(view.day(at: position), day)
             }
             if let hover {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.center(for: hover),
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved,
+                    location: view.convert(view.center(for: hover), to: nil),
                     modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
                     context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
                 view.mouseMoved(with: event)
@@ -210,13 +196,10 @@ final class PresentationTests: XCTestCase {
     @MainActor
     func testCalendarUsesSystemLabelColorsInBothAppearances() async throws {
         _ = NSApplication.shared
-        let screen = try XCTUnwrap(NSScreen.main)
-        let panel = DateCard(info: .init(Date()), anchor: .zero, screen: screen)
-        defer { panel.close() }
-        let view = panel.calendarView
+        let view = DateCardView(info: MonthCalendar(Date()))
         let fields = view.subviews.compactMap { $0 as? NSTextField }
         for name in [NSAppearance.Name.aqua, .darkAqua] {
-            panel.appearance = NSAppearance(named: name)
+            view.appearance = NSAppearance(named: name)
             XCTAssertEqual(view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), name)
             for day in 1...view.info.dayCount where day != view.info.today {
                 let label = try XCTUnwrap(fields.first { $0.stringValue == String(day) })

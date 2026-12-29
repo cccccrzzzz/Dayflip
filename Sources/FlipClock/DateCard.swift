@@ -1,68 +1,33 @@
 import AppKit
 
-/// A nonactivating panel that lives only while the calendar is in use.
+/// AppKit owns the window, backdrop, shape and placement. Stacking a glass
+/// view inside the popover would apply a second material to the calendar.
 @MainActor
-final class DateCard: NSPanel {
+final class DateCard: NSPopover {
     let calendarView: DateCardView
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
-    init(info: MonthCalendar, anchor: NSRect, screen: NSScreen) {
+    init(info: MonthCalendar) {
         calendarView = DateCardView(info: info)
-        // On a notched display the button can be shorter than the menu bar.
-        let bar = anchor.union(NSRect(x: anchor.minX, y: screen.visibleFrame.maxY,
-                                      width: anchor.width, height: 1))
-        let frame = Self.placement(size: calendarView.frame.size, below: bar, within: screen.frame)
-        super.init(contentRect: frame, styleMask: [.nonactivatingPanel, .borderless],
-                   backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        acceptsMouseMovedEvents = true
-        hidesOnDeactivate = false
-        level = .popUpMenu
-        collectionBehavior = [.transient, .fullScreenAuxiliary, .ignoresCycle, .canJoinAllSpaces]
-        animationBehavior = .none
-        contentView = Self.material(around: calendarView)
-        setFrame(frame, display: false)
+        super.init()
+        behavior = .applicationDefined
+        animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let controller = NSViewController()
+        controller.view = calendarView
+        contentViewController = controller
+        contentSize = calendarView.frame.size
     }
 
-    // A single, untinted system material handles the backdrop and accessibility settings.
-    private static func material(around calendar: DateCardView) -> NSView {
-        let radius = DateCardView.radius
-        calendar.autoresizingMask = [.width, .height]
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView(frame: calendar.bounds)
-            glass.style = .regular
-            glass.cornerRadius = radius
-            glass.contentView = calendar
-            return glass
-        }
-        #endif
-        let blur = NSVisualEffectView(frame: calendar.bounds)
-        blur.material = .popover
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerCurve = .continuous
-        blur.layer?.cornerRadius = radius
-        blur.layer?.masksToBounds = true
-        blur.addSubview(calendar)
-        return blur
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    static func placement(size: NSSize, below button: NSRect, within screen: NSRect) -> NSRect {
-        let x = min(max(screen.minX + 8, (button.midX - size.width / 2).rounded()),
-                    screen.maxX - size.width - 8)
-        return NSRect(origin: NSPoint(x: x, y: button.minY - size.height - 6), size: size)
+    func show(below button: NSView) {
+        show(relativeTo: button.visibleRect, of: button, preferredEdge: button.isFlipped ? .maxY : .minY)
+        calendarView.window?.acceptsMouseMovedEvents = true
     }
 }
 
 @MainActor
 final class DateCardView: NSView {
-    static let radius: CGFloat = 26
     let info: MonthCalendar
     private(set) var hoveredDay: Int?
     private let lunarLabel = NSTextField(labelWithString: "")

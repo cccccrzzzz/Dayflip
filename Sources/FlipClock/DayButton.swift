@@ -2,7 +2,7 @@ import AppKit
 
 /// Owns the day tile independently of any full-screen or idle clock.
 @MainActor
-final class DayButton: NSObject {
+final class DayButton: NSObject, NSPopoverDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let menu: NSMenu
     var sessionIsActive: () -> Bool = { true }
@@ -63,35 +63,49 @@ final class DayButton: NSObject {
         hoverDelay?.invalidate()
         hoverDelay = nil
         guard card != nil else { return }
-        // Leave time to cross the six-point gap between the menu bar and the calendar.
+        // Allow the pointer to cross the popover arrow before entering the calendar.
         cancelDismissal()
         dismissalDelay = Timer.scheduledTimer(timeInterval: 0.18, target: self,
-                                              selector: #selector(hideDateCard), userInfo: nil, repeats: false)
+                                              selector: #selector(endHover), userInfo: nil, repeats: false)
     }
+
+    @objc private func endHover() { card?.close() }
 
     @objc private func showDateCard() {
         hoverDelay = nil
-        guard item.menu == nil, sessionIsActive(), let button = item.button,
-              let window = button.window, let screen = window.screen else { return }
+        guard card == nil, item.menu == nil, sessionIsActive(), let button = item.button,
+              let window = button.window, window.isVisible else { return }
         // AppKit extends the hit area to the edges of the menu bar. Use
         // exactly the same rect as the tracking area, including that padding.
         let anchor = window.convertToScreen(button.convert(button.visibleRect, to: nil))
         guard !anchor.isEmpty, anchor.insetBy(dx: -0.5, dy: -0.5).contains(NSEvent.mouseLocation) else { return }
-        let panel = DateCard(info: MonthCalendar(Date()), anchor: anchor, screen: screen)
-        panel.calendarView.onEnter = { [weak self] in self?.cancelDismissal() }
-        panel.calendarView.onExit = { [weak self] in self?.scheduleDismissal() }
-        panel.calendarView.onDismiss = { [weak self] in self?.hideDateCard() }
-        card = panel
-        panel.orderFrontRegardless()
+        let popover = DateCard(info: MonthCalendar(Date()))
+        popover.delegate = self
+        popover.calendarView.onEnter = { [weak self] in self?.cancelDismissal() }
+        popover.calendarView.onExit = { [weak self] in self?.scheduleDismissal() }
+        popover.calendarView.onDismiss = { [weak self] in self?.hideDateCard() }
+        popover.show(below: button)
+        if popover.isShown { card = popover }
+    }
+
+    // Drop callbacks before the fade finishes so an old window cannot cancel
+    // a new hover. This also covers a close initiated by AppKit.
+    func popoverWillClose(_ notification: Notification) {
+        guard let closed = notification.object as? DateCard, closed === card else { return }
+        closed.calendarView.onEnter = nil
+        closed.calendarView.onExit = nil
+        closed.calendarView.onDismiss = nil
+        cancelDismissal()
+        card = nil
     }
 
     @objc func hideDateCard() {
         cancelDismissal()
         hoverDelay?.invalidate()
         hoverDelay = nil
-        let panel = card
-        card = nil
-        panel?.close()
+        // A click or a switch to the clock should never overlap the popover.
+        card?.animates = false
+        card?.close()
     }
 
     static func isCopyClick(_ event: NSEvent) -> Bool {

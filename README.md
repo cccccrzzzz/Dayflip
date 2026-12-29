@@ -54,7 +54,7 @@ swift test
 ./Scripts/build.sh
 ```
 
-脚本生成当前 Mac 架构的 Release 应用和图标，并完成本地临时签名。构建产物保存在 `dist/`，不提交到 Git。开发时可用 `swift run Dayflip --windowed` 或 `swift run Dayflip --fullscreen` 直接进入手动模式。为保留旧版偏好设置，应用标识仍为 `local.ruizichen.FlipClock`。
+脚本生成当前 Mac 架构的 Release 应用和图标，并完成本地临时签名。脚本会核对可执行文件中的最低系统版本和链接 SDK，避免把 macOS 13 的部署目标误用作外观兼容版本。构建产物保存在 `dist/`，不提交到 Git。开发时可用 `swift run Dayflip --windowed` 或 `swift run Dayflip --fullscreen` 直接进入手动模式。检查菜单栏外观时请使用脚本打包的应用。为保留旧版偏好设置，应用标识仍为 `local.ruizichen.FlipClock`。
 
 测试新版本时可运行 `DAYFLIP_OUTPUT_DIR="$PWD/.build/candidate" ./Scripts/build.sh`，把应用单独打包到 `.build/candidate/`。
 
@@ -64,7 +64,7 @@ swift test
 - `ScreenPanel.swift` 负责多屏布局和辅助面板。镜像显示器共用一份画面，扩展显示器各按自己的分辨率渲染。所有屏幕共用一个分钟计时器、同一份读数和翻页起点。连接、断开或重新排列显示器时，按显示器编号复用仍在使用的窗口。
 - `DayButton.swift` 只为下一次本地午夜设置一次定时器。`StatusFlip.swift` 在翻页的 0.45 秒内生成菜单栏动画帧，完成后释放临时图像。
 - `MonthCalendar.swift` 按本地时区计算公历和农历，`DateCard.swift` 根据当月天数和起始星期绘制四至六行。月历只在悬停时创建，收起后释放。
-- 月历使用一层系统材质。用 Xcode 26 或更新版本构建时，macOS 26 及以上使用 AppKit 原生 Liquid Glass，其余情况使用系统毛玻璃。日期采用原生文字标签和系统颜色，随系统外观和辅助功能设置调整。「减弱动态效果」会关闭短线滑动。
+- 月历使用 AppKit 的 `NSPopover`，直接锚定菜单栏日期图标。弹窗的材质、圆角、阴影和屏幕边缘避让都交给系统处理，内容区不再叠加玻璃或模糊层。日期沿用原生文字标签和系统颜色，随系统外观和辅助功能设置调整。「减弱动态效果」会关闭弹窗动画和短线滑动。
 - `ClockReading.swift` 负责本地时间、跨日和跳时判断。每次刷新只安排下一个整分钟的定时器，唤醒、系统校时和时区变化会触发重新同步。
 - `ClockStyle.swift` 保存样式名称与布局参数。菜单只列出名称。打开时钟后才绘制当前样式的两张或四张牌，切换时移除旧图层。
 - `DialDigits.swift` 定义经典数字的轮廓和字距，图标也使用这套数字。`CardArtwork.swift` 为每张静态牌生成一张 8 位位图。Matrix 将灯点合并绘制，用索引色映射出琥珀色，无需为每个灯点创建图层。

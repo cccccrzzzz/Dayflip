@@ -2,9 +2,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
-bin="$(swift build -c release --show-bin-path)"
 product="$(plutil -extract CFBundleExecutable raw Resources/Info.plist)"
+minimum="$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)"
+sdk="$(xcrun --sdk macosx --show-sdk-version)"
+# Swift Build can stamp the deployment target as the linked SDK too, which
+# makes AppKit use the compatibility appearance for system popovers.
+swift build -c release -Xlinker -platform_version -Xlinker macos \
+    -Xlinker "$minimum" -Xlinker "$sdk"
+bin="$(swift build -c release --show-bin-path)"
+versions="$(xcrun vtool -show-build "$bin/$product")"
+if ! awk -v minimum="$minimum" -v sdk="$sdk" '
+    $1 == "minos" { minOK = ($2 == minimum) }
+    $1 == "sdk" { sdkOK = ($2 == sdk) }
+    END { exit !(minOK && sdkOK) }
+' <<< "$versions"; then
+    printf 'Expected macOS %s and SDK %s, got\n%s\n' "$minimum" "$sdk" "$versions" >&2
+    exit 1
+fi
 app="${DAYFLIP_OUTPUT_DIR:-$PWD/dist}/$product.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/$product" "$app/Contents/MacOS/$product"
