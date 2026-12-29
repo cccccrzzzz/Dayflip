@@ -1,6 +1,10 @@
 import Foundation
 
 enum StatusDate {
+    static func dayNumber(for date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        String(localCalendar(timeZone).component(.day, from: date))
+    }
+
     static func title(for date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let calendar = localCalendar(timeZone)
         return "\(calendar.component(.month, from: date))月\(calendar.component(.day, from: date))日"

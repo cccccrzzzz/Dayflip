@@ -1,8 +1,30 @@
-import Foundation
+import AppKit
 import XCTest
 @testable import FlipClock
 
 final class StatusDateTests: XCTestCase {
+    @MainActor
+    func testEveryDayHasADistinctFlipIcon() async throws {
+        _ = NSApplication.shared
+        var images = Set<Data>()
+        for day in 1...31 {
+            let image = StatusIcon.make(dayNumber: String(day))
+            XCTAssertTrue(image.isTemplate)
+            XCTAssertEqual(image.size, CGSize(width: 19, height: 16))
+            let bitmap = try XCTUnwrap(image.tiffRepresentation)
+            XCTAssertTrue(images.insert(bitmap).inserted, "Duplicate icon for day \(day)")
+        }
+    }
+
+    func testDayNumber() throws {
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let date = try instant("2026-03-04T16:15:00Z")
+        XCTAssertEqual(StatusDate.dayNumber(for: date, timeZone: .gmt), "4")
+        XCTAssertEqual(StatusDate.dayNumber(for: date, timeZone: shanghai), "5")
+        let december = try instant("2026-12-29T00:00:00Z")
+        XCTAssertEqual(StatusDate.dayNumber(for: december, timeZone: shanghai), "29")
+    }
+
     private func instant(_ string: String) throws -> Date {
         try XCTUnwrap(ISO8601DateFormatter().date(from: string))
     }

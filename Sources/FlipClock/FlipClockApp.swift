@@ -30,7 +30,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
     private let monitor = IdleMonitor()
     private let displayMenu = NSMenu(title: "显示")
-    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var dateTimer: Timer?
     private static let durations = [0, 1, 2, 3, 5, 10, 15, 30]
     private var idleMinutes = 5
@@ -181,7 +181,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     @objc private func updateStatusDate() {
         let now = Date()
         let title = StatusDate.title(for: now)
-        status.button?.title = title
+        status.button?.image = StatusIcon.make(dayNumber: StatusDate.dayNumber(for: now))
+        status.button?.toolTip = "翻页时钟 · \(title)"
         status.button?.setAccessibilityLabel("翻页时钟，\(title)")
 
         dateTimer?.invalidate()
@@ -269,7 +270,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = bar
         updateStatusDate()
-        status.button?.toolTip = "翻页时钟"
         let menu = NSMenu(title: "翻页时钟")
         func command(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
