@@ -4,9 +4,10 @@ cd "$(dirname "$0")/.."
 
 swift build -c release
 bin="$(swift build -c release --show-bin-path)"
-app="$PWD/dist/翻页时钟.app"
+product="$(plutil -extract CFBundleExecutable raw Resources/Info.plist)"
+app="$PWD/dist/$product.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin/FlipClock" "$app/Contents/MacOS/FlipClock"
+install -m 755 "$bin/$product" "$app/Contents/MacOS/$product"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 
 if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns ||

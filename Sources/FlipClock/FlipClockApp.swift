@@ -2,7 +2,7 @@ import AppKit
 
 @main
 @MainActor
-enum FlipClockApp {
+enum DayflipApp {
     static func main() {
         let app = NSApplication.shared
         let delegate = ClockController()
@@ -25,6 +25,7 @@ private final class ClockWindow: NSWindow {
 
 @MainActor
 final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Dayflip"
     private var window: ClockWindow?
     private var overlay: IdlePanel?
     private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
@@ -139,7 +140,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             backing: .buffered, defer: false
         )
         self.window = window
-        window.title = "翻页时钟"
+        window.title = appName
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -182,8 +183,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let now = Date()
         let title = StatusDate.title(for: now)
         status.button?.image = StatusIcon.make(dayNumber: StatusDate.dayNumber(for: now))
-        status.button?.toolTip = "翻页时钟 · \(title)"
-        status.button?.setAccessibilityLabel("翻页时钟，\(title)")
+        status.button?.toolTip = "\(appName) · \(title)"
+        status.button?.setAccessibilityLabel("\(appName)，\(title)")
 
         dateTimer?.invalidate()
         let timer = Timer(
@@ -248,10 +249,10 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func installMenus() {
         let bar = NSMenu()
         let appMenu = NSMenu()
-        bar.addItem(withTitle: "翻页时钟", action: nil, keyEquivalent: "").submenu = appMenu
-        appMenu.addItem(withTitle: "隐藏翻页时钟", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        bar.addItem(withTitle: appName, action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出翻页时钟", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let view = displayMenu
         bar.addItem(withTitle: "显示", action: nil, keyEquivalent: "").submenu = view
@@ -270,7 +271,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = bar
         updateStatusDate()
-        let menu = NSMenu(title: "翻页时钟")
+        let menu = NSMenu(title: appName)
         func command(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
@@ -293,7 +294,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
         menu.addItem(withTitle: "时钟大小", action: nil, keyEquivalent: "").submenu = size
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出翻页时钟", action: #selector(NSApplication.terminate(_:)),
+        menu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
         status.menu = menu
     }
