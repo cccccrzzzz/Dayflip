@@ -4,6 +4,69 @@ import XCTest
 
 final class PresentationTests: XCTestCase {
     @MainActor
+    func testEscapeClosesWithoutRestoringWindowControls() async throws {
+        _ = NSApplication.shared
+        let clock = ClockWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+                                styleMask: ClockWindow.windowStyle, backing: .buffered, defer: false)
+        clock.isReleasedWhenClosed = false
+        clock.toggleFullScreen(nil)
+        let closed = expectation(forNotification: NSWindow.willCloseNotification, object: clock)
+        let esc = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: clock.windowNumber,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+        clock.sendEvent(esc)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 0.1), .completed)
+        XCTAssertFalse(clock.isVisible)
+        XCTAssertFalse(clock.styleMask.contains(.titled))
+    }
+
+    @MainActor
+    func testEachLogicalScreenHasOneClockAndFocusSurvivesReordering() async throws {
+        _ = NSApplication.shared
+        XCTAssertNil(ClockScreens([], keeping: nil, pointer: .zero))
+        let screens = NSScreen.screens
+        let chosen = try XCTUnwrap(screens.last)
+        let pointer = NSPoint(x: chosen.frame.midX, y: chosen.frame.midY)
+        let layout = try XCTUnwrap(ClockScreens(screens + screens, keeping: nil, pointer: pointer))
+        XCTAssertEqual(layout.primary.frame, chosen.frame)
+        XCTAssertEqual(layout.companions.count + 1, layout.all.count)
+        XCTAssertEqual(layout.all.count, Set(screens.map { NSStringFromRect($0.frame) }).count)
+        let reordered = try XCTUnwrap(ClockScreens(screens.reversed(), keeping: layout.primary.clockDisplayID,
+                                                  pointer: .zero))
+        XCTAssertEqual(reordered.primary.frame, layout.primary.frame)
+        let single = try XCTUnwrap(ClockScreens([screens[0]], keeping: chosen.clockDisplayID, pointer: pointer))
+        XCTAssertTrue(single.companions.isEmpty)
+        XCTAssertEqual(single.primary.frame, screens[0].frame)
+    }
+
+    @MainActor
+    func testSecondaryScreensHandleIdleAndManualInputSeparately() async throws {
+        _ = NSApplication.shared
+        for screen in NSScreen.screens {
+            for role in [ScreenPanel.Role.idle, .companion] {
+                let view = ClockView(frame: NSRect(origin: .zero, size: screen.frame.size))
+                let panel = ScreenPanel(screen: screen, clock: view, role: role)
+                defer { panel.close() }
+                XCTAssertEqual(panel.frame, screen.frame)
+                XCTAssertEqual(panel.canBecomeKey, role == .idle)
+                XCTAssertFalse(panel.canBecomeMain)
+                var dismissed = false
+                panel.onDismiss = { dismissed = true }
+                var toggled = false
+                panel.onToggleWindow = { toggled = true }
+                let click = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 2, pressure: 1
+                ))
+                if role == .idle { panel.sendEvent(click) } else { view.mouseDown(with: click) }
+                XCTAssertEqual(dismissed, role == .idle)
+                XCTAssertEqual(toggled, role == .companion)
+            }
+        }
+    }
+
+    @MainActor
     func testManualFaceHasNoWindowControlsAndRestoresWindow() async throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
@@ -40,7 +103,7 @@ final class PresentationTests: XCTestCase {
     func testIdleAndHoverPanelsCannotShowTitleBars() async throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
-        let idle = IdlePanel(screen: screen, clock: ClockView(frame: screen.frame))
+        let idle = ScreenPanel(screen: screen, clock: ClockView(frame: screen.frame), role: .idle)
         let button = NSRect(x: screen.frame.midX, y: screen.frame.maxY - 22, width: 22, height: 22)
         let card = DateCard(info: .init(Date()), anchor: button, screen: screen)
         defer { idle.close(); card.close() }

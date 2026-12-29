@@ -64,7 +64,7 @@ final class ClockView: NSView {
         wantsLayer = true
         installStyle()
         addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved],
+            rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseMoved],
             owner: self, userInfo: nil
         ))
         setAccessibilityElement(true)
@@ -93,7 +93,8 @@ final class ClockView: NSView {
         needsLayout = true
     }
 
-    func display(_ next: ClockReading, animate: Bool, previewDate: Date? = nil, dimmed: Bool = false) {
+    func display(_ next: ClockReading, animate: Bool, previewDate: Date? = nil, dimmed: Bool = false,
+                 at time: CFTimeInterval = CACurrentMediaTime()) {
         let changedMode = (preview == nil) != (previewDate == nil)
         let shouldFlip = animate && (changedMode || reading.map(next.follows) == true)
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -102,10 +103,10 @@ final class ClockView: NSView {
         preview = previewDate.map { StatusDate.monthDay(for: $0) }
         setAccessibilityLabel(preview == nil ? "当前时间" : "今天的日期")
         setAccessibilityValue(previewDate.map { StatusDate.title(for: $0) } ?? next.accessibilityText)
-        render(animated: shouldFlip, upward: changedMode && previewDate == nil)
+        render(animated: shouldFlip, upward: changedMode && previewDate == nil, at: time)
     }
 
-    private func render(animated: Bool, upward: Bool = false) {
+    private func render(animated: Bool, upward: Bool = false, at time: CFTimeInterval = CACurrentMediaTime()) {
         guard let reading, bounds.width > 0, bounds.height > 0 else { return }
         let scale = window?.backingScaleFactor ?? 1
         let layout = ClockLayout(size: bounds.size, scale: scale, zoom: zoom, style: style)
@@ -143,7 +144,6 @@ final class ClockView: NSView {
 
         // Scale the existing faces during a live resize. Share a single animation start time.
         guard !inLiveResize else { return }
-        let time = CACurrentMediaTime()
         let left = preview?.month ?? reading.hours
         let right = preview?.day ?? reading.minutes
         let period = preview == nil ? reading.period : nil

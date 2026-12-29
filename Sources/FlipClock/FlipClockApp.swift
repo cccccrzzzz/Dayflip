@@ -34,6 +34,8 @@ final class ClockWindow: NSWindow {
         if let restored = windowedFrame {
             endDatePreview()
             windowedFrame = nil
+            level = .normal
+            collectionBehavior = [.fullScreenNone, .moveToActiveSpace]
             styleMask = Self.windowStyle
             hasShadow = true
             isMovable = true
@@ -42,6 +44,8 @@ final class ClockWindow: NSWindow {
         } else if let display = screen ?? NSScreen.main {
             windowedFrame = frame
             styleMask = .borderless
+            collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+            level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
             hasShadow = false
             isMovable = false
             setFrame(display.frame, display: true)
@@ -78,7 +82,7 @@ final class ClockWindow: NSWindow {
             return
         }
         if event.type == .keyDown, event.keyCode == 53, isImmersive {
-            if !event.isARepeat { toggleFullScreen(nil) }
+            if !event.isARepeat { close() }
             return
         }
         super.sendEvent(event)
@@ -89,8 +93,14 @@ final class ClockWindow: NSWindow {
 final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Dayflip"
     private var window: ClockWindow?
-    private var overlay: IdlePanel?
-    private var clock: ClockView? { (overlay?.contentView ?? window?.contentView) as? ClockView }
+    private var previousApp: NSRunningApplication?
+    private var panels: [Int: ScreenPanel] = [:]
+    private var primaryDisplay: Int?
+    private var clocks: [ClockView] {
+        var faces = panels.values.compactMap { $0.contentView as? ClockView }
+        if let clock = window?.contentView as? ClockView { faces.append(clock) }
+        return faces
+    }
     private let monitor = IdleMonitor()
     private let displayMenu = NSMenu(title: "显示")
     private lazy var dayButton = DayButton(name: appName)
@@ -142,7 +152,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let window {
             window.makeKeyAndOrderFront(nil)
-        } else if overlay == nil {
+        } else if panels.isEmpty {
             // Finish handling the reopen request before menu tracking starts.
             DispatchQueue.main.async { [weak self] in
                 self?.dayButton.openMenu()
@@ -151,44 +161,99 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         return false
     }
 
-    private func showOverlay() {
-        guard window == nil, overlay == nil else { return }
-        dayButton.hideDateCard()
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-                ?? NSScreen.main else {
-            monitor.mode = .waiting
-            return
-        }
-        let face = ClockView(frame: NSRect(origin: .zero, size: screen.frame.size))
+    private func makeClock(size: NSSize, manual: Bool) -> ClockView {
+        let face = ClockView(frame: NSRect(origin: .zero, size: size))
         face.style = style
         face.zoom = zoom
-        let panel = IdlePanel(screen: screen, clock: face)
-        panel.onDismiss = { [weak self] in self?.dismissOverlay() }
-        panel.delegate = self
-        overlay = panel
-        refresh(animate: false)
-        panel.makeKeyAndOrderFront(nil)
-        guard overlay === panel else { return }
-        NSCursor.setHiddenUntilMouseMoves(true)
-        monitor.mode = .overlay
+        if manual {
+            face.menu = displayMenu.copy() as? NSMenu
+            face.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
+        }
+        return face
     }
 
-    @objc private func dismissOverlay() {
-        guard let panel = overlay else { return }
-        overlay = nil
-        panel.delegate = nil
-        panel.orderOut(nil)
-        panel.close()
+    private func showOverlay() {
+        guard window == nil, panels.isEmpty else { return }
+        dayButton.hideDateCard()
+        monitor.mode = .overlay
+        syncScreens(NSScreen.screens)
+        if monitor.mode == .overlay { NSCursor.setHiddenUntilMouseMoves(true) }
+    }
+
+    private func dismissOverlay() {
+        guard monitor.mode == .overlay else { return }
+        clearPanels()
         stopClock()
         monitor.mode = .waiting
     }
 
+    private func removePanel(_ id: Int) {
+        guard let panel = panels.removeValue(forKey: id) else { return }
+        panel.delegate = nil
+        panel.orderOut(nil)
+        panel.close()
+    }
+
+    private func clearPanels() {
+        primaryDisplay = nil
+        for id in Array(panels.keys) { removePanel(id) }
+    }
+
     @objc private func screensChanged() {
         dayButton.hideDateCard()
-        dismissOverlay()
-        guard let window, window.isImmersive, let display = window.screen ?? NSScreen.main,
-              window.frame != display.frame else { return }
-        window.setFrame(display.frame, display: true)
+        syncScreens(NSScreen.screens)
+    }
+
+    private func manualModeChanged() {
+        guard let window else { return }
+        if window.isImmersive {
+            primaryDisplay = window.screen?.clockDisplayID
+            syncScreens(NSScreen.screens)
+        } else {
+            clearPanels()
+            NSApp.setActivationPolicy(.regular)
+        }
+        updatePresentation()
+    }
+
+    // Reuse the keyboard window even if its display is disconnected. A desktop mirrored
+    // to two physical displays needs only one face at that logical position.
+    private func syncScreens(_ screens: [NSScreen]) {
+        let idle = monitor.mode == .overlay
+        guard idle || window?.isImmersive == true else { return }
+        guard let layout = ClockScreens(screens, keeping: primaryDisplay, pointer: NSEvent.mouseLocation) else {
+            if idle { dismissOverlay() } else { window?.close() }
+            return
+        }
+        let primary = layout.primary
+        primaryDisplay = primary.clockDisplayID
+        let targets = idle ? layout.all : layout.companions
+        let remaining = Set(targets.map(\.clockDisplayID))
+        for id in Array(panels.keys) where !remaining.contains(id) { removePanel(id) }
+
+        if let window, window.frame != primary.frame {
+            window.setFrame(primary.frame, display: false)
+        }
+        for screen in targets {
+            let id = screen.clockDisplayID
+            if let panel = panels[id] {
+                if panel.frame != screen.frame { panel.setFrame(screen.frame, display: false) }
+                continue
+            }
+            let face = makeClock(size: screen.frame.size, manual: !idle)
+            let panel = ScreenPanel(screen: screen, clock: face, role: idle ? .idle : .companion)
+            panel.onDismiss = { [weak self] in self?.dismissOverlay() }
+            panel.onToggleWindow = { [weak self] in self?.window?.toggleFullScreen(nil) }
+            if idle { panel.delegate = self }
+            panels[id] = panel
+        }
+        refresh(animate: false)
+        for (id, panel) in panels where id != primary.clockDisplayID && !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        if idle, let key = panels[primary.clockDisplayID], !key.isKeyWindow {
+            key.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func stopClock() {
@@ -211,12 +276,9 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             return
         }
         monitor.mode = .manual
-        NSApp.setActivationPolicy(.regular)
-        let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
-        clock.style = style
-        clock.zoom = zoom
-        clock.menu = displayMenu.copy() as? NSMenu
-        clock.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
+        previousApp = NSWorkspace.shared.frontmostApplication
+        if !fullScreen { NSApp.setActivationPolicy(.regular) }
+        let clock = makeClock(size: NSSize(width: 960, height: 600), manual: true)
         let window = ClockWindow(
             contentRect: clock.frame,
             styleMask: ClockWindow.windowStyle,
@@ -224,7 +286,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         )
         self.window = window
         window.onDateChange = { [weak self] animate in self?.refresh(animate: animate) }
-        window.onModeChange = { [weak self] in self?.updatePresentation() }
+        window.onModeChange = { [weak self] in self?.manualModeChanged() }
         window.onCycleStyle = { [weak self] previous in
             guard let self else { return }
             self.setStyle(self.style.neighbor(previous: previous))
@@ -236,6 +298,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         window.backgroundColor = .black
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         window.collectionBehavior = [.fullScreenNone, .moveToActiveSpace]
         window.contentMinSize = NSSize(width: 320, height: 180)
         window.contentView = clock
@@ -249,25 +312,40 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                                               y: display.frame.midY - window.frame.height / 2))
             }
             window.toggleFullScreen(nil)
+        } else {
+            refresh(animate: false)
         }
-        refresh(animate: false)
-        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
         self.window = nil
+        clearPanels()
         updatePresentation()
         stopClock()
-        NSApp.setActivationPolicy(.accessory)
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
         monitor.mode = .waiting
+        // A menu-bar app can remain active with no windows. Return keyboard focus on Esc,
+        // but never take it back from an app the user has just switched to.
+        if NSApp.isActive, let previousApp, !previousApp.isTerminated,
+           previousApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            if #available(macOS 14.0, *) { NSApp.yieldActivation(to: previousApp) }
+            previousApp.activate(options: [])
+        }
+        previousApp = nil
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard window != nil else { return }
         resync()
         updatePresentation()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        // Do not leave a high-level clock covering other apps after a deliberate app switch.
+        if let window, window.isImmersive { window.close() }
     }
 
     @objc private func resync() {
@@ -281,11 +359,12 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func tick() {
-        refresh(animate: clock?.window?.occlusionState.contains(.visible) == true)
+        refresh(animate: clocks.contains { $0.window?.occlusionState.contains(.visible) == true })
     }
 
     private func refresh(animate: Bool) {
-        guard let clock else { return }
+        let faces = clocks
+        guard !faces.isEmpty else { return }
         let now = Date()
         minuteTimer?.invalidate()
         let timer = Timer(
@@ -294,11 +373,13 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         )
         RunLoop.main.add(timer, forMode: .common)
         minuteTimer = timer
-        clock.display(
-            ClockReading(date: now, use24Hour: use24Hour), animate: animate,
-            previewDate: window?.showingDate == true ? now : nil,
-            dimmed: nightDimming && StatusDate.isNight(at: now)
-        )
+        let reading = ClockReading(date: now, use24Hour: use24Hour)
+        let date = window?.showingDate == true ? now : nil
+        let dimmed = nightDimming && StatusDate.isNight(at: now)
+        let start = CACurrentMediaTime()
+        for face in faces {
+            face.display(reading, animate: animate, previewDate: date, dimmed: dimmed, at: start)
+        }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -319,10 +400,11 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if let overlay, notification.object as? NSWindow === overlay {
-            dismissOverlay()
+        if let panel = notification.object as? ScreenPanel {
+            if panels.values.contains(where: { $0 === panel }) { dismissOverlay() }
             return
         }
+        guard notification.object as? NSWindow === window else { return }
         resetPreview()
         cursorTimer?.invalidate()
         NSCursor.setHiddenUntilMouseMoves(false)
@@ -440,7 +522,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         case #selector(toggleFormat):
             menuItem.state = use24Hour ? .on : .off
         case #selector(toggleFullScreen):
-            menuItem.title = window?.isImmersive == true ? "退出全屏" : "进入全屏"
+            menuItem.title = window?.isImmersive == true ? "切换到窗口模式" : "进入全屏"
             return window != nil
         case #selector(closeManual):
             return window != nil
@@ -464,7 +546,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         guard choice != style else { return }
         style = choice
         defaults.set(choice.rawValue, forKey: "clockStyle")
-        clock?.style = choice
+        for face in clocks { face.style = choice }
     }
 
     @objc private func toggleFormat() {
@@ -493,7 +575,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func setZoom(_ zoom: Int) {
         guard ClockView.zoomRange.contains(zoom) else { return }
         self.zoom = zoom
-        clock?.zoom = zoom
+        for face in clocks { face.zoom = zoom }
         defaults.set(zoom, forKey: "zoom")
     }
 }
