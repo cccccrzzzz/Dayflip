@@ -5,13 +5,15 @@ import AppKit
 final class DayButton: NSObject {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let menu: NSMenu
-    var canAnimate: () -> Bool = { true }
+    var sessionIsActive: () -> Bool = { true }
 
     private let name: String
     private let pasteboard: () -> NSPasteboard
     private let flip = StatusFlip()
     private var dateTimer: Timer?
     private var displayedDay: String?
+    private var hoverDelay: Timer?
+    private var card: DateCard?
 
     init(name: String, pasteboard: @escaping () -> NSPasteboard = { .general }) {
         self.name = name
@@ -19,6 +21,10 @@ final class DayButton: NSObject {
         menu = NSMenu(title: name)
         super.init()
         connectButton()
+        item.button?.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil
+        ))
         refresh()
     }
 
@@ -29,6 +35,7 @@ final class DayButton: NSObject {
     }
 
     @objc private func pressed() {
+        hideDateCard()
         guard item.menu == nil else { return }
         if let event = NSApp.currentEvent, Self.isCopyClick(event) {
             copyDate(Date())
@@ -37,12 +44,41 @@ final class DayButton: NSObject {
         }
     }
 
+    @objc(mouseEntered:) private func entered(_ event: NSEvent) {
+        guard item.menu == nil, card == nil, hoverDelay == nil else { return }
+        hoverDelay = Timer.scheduledTimer(timeInterval: 0.32, target: self,
+                                          selector: #selector(showDateCard), userInfo: nil, repeats: false)
+    }
+
+    @objc(mouseExited:) private func exited(_ event: NSEvent) { hideDateCard() }
+
+    @objc private func showDateCard() {
+        hoverDelay = nil
+        guard item.menu == nil, sessionIsActive(), let button = item.button,
+              let window = button.window, let screen = window.screen else { return }
+        // AppKit extends the hit area to the edges of the menu bar. Use
+        // exactly the same rect as the tracking area, including that padding.
+        let anchor = window.convertToScreen(button.convert(button.visibleRect, to: nil))
+        guard !anchor.isEmpty, anchor.insetBy(dx: -0.5, dy: -0.5).contains(NSEvent.mouseLocation) else { return }
+        let panel = DateCard(info: StatusDate.Info(Date()), anchor: anchor, screen: screen)
+        card = panel
+        panel.orderFrontRegardless()
+    }
+
+    func hideDateCard() {
+        hoverDelay?.invalidate()
+        hoverDelay = nil
+        card?.close()
+        card = nil
+    }
+
     static func isCopyClick(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         return event.type == .leftMouseDown && modifiers == .option
     }
 
     func openMenu() {
+        hideDateCard()
         // Attaching a menu permanently would prevent Option-click reaching the action.
         guard item.menu == nil else { return }
         item.menu = menu
@@ -82,9 +118,13 @@ final class DayButton: NSObject {
             let previous = button.image
             let next = StatusIcon.make(dayNumber: day)
             button.image = next
-            button.toolTip = "\(name) · \(details)\n⌥ 点按复制日期"
             button.setAccessibilityLabel("\(name)，\(details)")
-            if shouldFlip, let previous, canAnimate(),
+            button.setAccessibilityHelp("按住 Option 点按复制日期")
+            if card != nil {
+                hideDateCard()
+                showDateCard()
+            }
+            if shouldFlip, let previous, sessionIsActive(),
                !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 flip.play(on: button, from: previous, to: next)
             }

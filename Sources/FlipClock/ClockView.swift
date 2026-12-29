@@ -78,10 +78,10 @@ final class ClockView: NSView {
         preview = previewDate.map { StatusDate.monthDay(for: $0) }
         setAccessibilityLabel(preview == nil ? "当前时间" : "今天的日期")
         setAccessibilityValue(previewDate.map { StatusDate.title(for: $0) } ?? next.accessibilityText)
-        render(animated: shouldFlip)
+        render(animated: shouldFlip, upward: changedMode && previewDate == nil)
     }
 
-    private func render(animated: Bool) {
+    private func render(animated: Bool, upward: Bool = false) {
         guard let reading, bounds.width > 0, bounds.height > 0 else { return }
         let scale = window?.backingScaleFactor ?? 1
         let layout = ClockLayout(size: bounds.size, scale: scale, zoom: zoom)
@@ -95,12 +95,15 @@ final class ClockView: NSView {
         minutes.layer.opacity = hours.layer.opacity
         // Let Core Animation scale the existing faces during a live resize.
         if !inLiveResize {
+            // Both cards must reverse at the same instant, including rapid taps.
+            let time = CACurrentMediaTime()
             if let preview {
-                hours.show(preview.month, caption: "MONTH", scale: scale, animated: animated)
-                minutes.show(preview.day, caption: "DAY", scale: scale, animated: animated)
+                hours.show(preview.month, caption: "MONTH", scale: scale, animated: animated, at: time)
+                minutes.show(preview.day, caption: "DAY", scale: scale, animated: animated, at: time)
             } else {
-                hours.show(reading.hours, period: reading.period, scale: scale, animated: animated)
-                minutes.show(reading.minutes, scale: scale, animated: animated)
+                hours.show(reading.hours, period: reading.period, scale: scale, animated: animated,
+                           upward: upward, at: time)
+                minutes.show(reading.minutes, scale: scale, animated: animated, upward: upward, at: time)
             }
         }
     }

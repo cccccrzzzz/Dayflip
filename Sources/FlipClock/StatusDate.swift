@@ -1,14 +1,31 @@
 import Foundation
 
 enum StatusDate {
+    struct Info {
+        let year, month, day, weekYear, week: Int
+        let weekday: String
+
+        init(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) {
+            let local = StatusDate.localCalendar(timeZone)
+            year = local.component(.year, from: date)
+            month = local.component(.month, from: date)
+            day = local.component(.day, from: date)
+            var iso = Calendar(identifier: .iso8601)
+            iso.timeZone = timeZone
+            weekYear = iso.component(.yearForWeekOfYear, from: date)
+            week = iso.component(.weekOfYear, from: date)
+            let index = iso.component(.weekday, from: date) - 1
+            weekday = "星期" + ["日", "一", "二", "三", "四", "五", "六"][index]
+        }
+
+        var weekLabel: String {
+            (weekYear == year ? "" : "\(weekYear) 年") + "第 \(week) 周"
+        }
+    }
+
     static func details(for date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        var calendar = Calendar(identifier: .iso8601)
-        calendar.timeZone = timeZone
-        let weekday = calendar.component(.weekday, from: date)
-        let weekdayName = ["日", "一", "二", "三", "四", "五", "六"][weekday - 1]
-        let year = calendar.component(.yearForWeekOfYear, from: date)
-        let week = calendar.component(.weekOfYear, from: date)
-        return "\(title(for: date, timeZone: timeZone)) · 星期\(weekdayName) · \(year) 年第 \(week) 周"
+        let info = Info(date, timeZone: timeZone)
+        return "\(info.month)月\(info.day)日 · \(info.weekday) · \(info.weekYear) 年第 \(info.week) 周"
     }
 
     static func copyText(for date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {

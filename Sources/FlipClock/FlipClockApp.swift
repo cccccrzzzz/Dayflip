@@ -12,10 +12,45 @@ enum DayflipApp {
     }
 }
 
-/// Route Escape before the first responder tries to cancel editing.
+/// Full screen is an edge-to-edge face in this Space. Only the windowed
+/// mode has a title bar, including while the pointer is at the top edge.
 final class ClockWindow: NSWindow {
+    static let windowStyle: StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    private var windowedFrame: NSRect?
+    var isImmersive: Bool { windowedFrame != nil }
+    var onModeChange: (() -> Void)?
     private(set) var showingDate = false
     var onDateChange: ((_ animate: Bool) -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        isImmersive ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
+    override func toggleFullScreen(_ sender: Any?) {
+        if let restored = windowedFrame {
+            endDatePreview()
+            windowedFrame = nil
+            styleMask = Self.windowStyle
+            hasShadow = true
+            isMovable = true
+            isMovableByWindowBackground = true
+            setFrame(constrainFrameRect(restored, to: screen), display: true)
+        } else if let display = screen ?? NSScreen.main {
+            windowedFrame = frame
+            styleMask = .borderless
+            hasShadow = false
+            isMovable = false
+            setFrame(display.frame, display: true)
+        }
+        onModeChange?()
+    }
+
+    override func performClose(_ sender: Any?) {
+        if isImmersive { close() } else { super.performClose(sender) }
+    }
 
     func endDatePreview(animate: Bool = false) {
         guard showingDate else { return }
@@ -28,7 +63,7 @@ final class ClockWindow: NSWindow {
             endDatePreview(animate: true)
             return
         }
-        if event.type == .keyDown, event.keyCode == 49, styleMask.contains(.fullScreen),
+        if event.type == .keyDown, event.keyCode == 49, isImmersive,
            event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
             if !event.isARepeat && !showingDate {
                 showingDate = true
@@ -36,7 +71,7 @@ final class ClockWindow: NSWindow {
             }
             return
         }
-        if event.type == .keyDown, event.keyCode == 53, styleMask.contains(.fullScreen) {
+        if event.type == .keyDown, event.keyCode == 53, isImmersive {
             if !event.isARepeat { toggleFullScreen(nil) }
             return
         }
@@ -71,7 +106,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let stored = defaults.integer(forKey: "idleMinutes")
         idleMinutes = Self.durations.contains(stored) ? stored : 5
         installMenus()
-        dayButton.canAnimate = { [weak self] in self?.monitor.isSuspended == false }
+        dayButton.sessionIsActive = { [weak self] in self?.monitor.isSuspended == false }
         monitor.show = { [weak self] in self?.showOverlay() }
         monitor.dismiss = { [weak self] in self?.dismissOverlay() }
         monitor.delay = TimeInterval(idleMinutes * 60)
@@ -80,7 +115,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
             center.addObserver(self, selector: #selector(resync), name: name, object: nil)
         }
-        center.addObserver(self, selector: #selector(dismissOverlay),
+        center.addObserver(self, selector: #selector(screensChanged),
                            name: NSApplication.didChangeScreenParametersNotification, object: nil)
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(
@@ -110,6 +145,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     @objc private func showOverlay() {
         guard window == nil, overlay == nil else { return }
+        dayButton.hideDateCard()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main else {
             monitor.mode = .waiting
@@ -138,6 +174,14 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         monitor.mode = .waiting
     }
 
+    @objc private func screensChanged() {
+        dayButton.hideDateCard()
+        dismissOverlay()
+        guard let window, window.isImmersive, let display = window.screen ?? NSScreen.main,
+              window.frame != display.frame else { return }
+        window.setFrame(display.frame, display: true)
+    }
+
     private func stopClock() {
         minuteTimer?.invalidate()
         minuteTimer = nil
@@ -149,11 +193,12 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     @objc private func showManual() { openManual(fullScreen: true) }
 
     private func openManual(fullScreen: Bool) {
+        dayButton.hideDateCard()
         dismissOverlay()
         if let window {
+            if fullScreen && !window.isImmersive { window.toggleFullScreen(nil) }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            if fullScreen && !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
             return
         }
         monitor.mode = .manual
@@ -164,11 +209,12 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         clock.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
         let window = ClockWindow(
             contentRect: clock.frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: ClockWindow.windowStyle,
             backing: .buffered, defer: false
         )
         self.window = window
         window.onDateChange = { [weak self] animate in self?.refresh(animate: animate) }
+        window.onModeChange = { [weak self] in self?.updatePresentation() }
         window.title = appName
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -176,22 +222,29 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         window.backgroundColor = .black
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
-        window.collectionBehavior = [.fullScreenPrimary]
+        window.collectionBehavior = [.fullScreenNone, .moveToActiveSpace]
         window.contentMinSize = NSSize(width: 320, height: 180)
         window.contentView = clock
         window.isMovableByWindowBackground = true
         window.acceptsMouseMovedEvents = true
         window.delegate = self
         window.center()
+        if fullScreen {
+            if let display = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) {
+                window.setFrameOrigin(NSPoint(x: display.frame.midX - window.frame.width / 2,
+                                              y: display.frame.midY - window.frame.height / 2))
+            }
+            window.toggleFullScreen(nil)
+        }
         refresh(animate: false)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        if fullScreen { window.toggleFullScreen(nil) }
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
         self.window = nil
+        updatePresentation()
         stopClock()
         NSApp.setActivationPolicy(.accessory)
         monitor.mode = .waiting
@@ -200,7 +253,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard window != nil else { return }
         resync()
-        scheduleCursorHide()
+        updatePresentation()
     }
 
     @objc private func resync() {
@@ -209,6 +262,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func resetPreview() {
+        dayButton.hideDateCard()
         window?.endDatePreview()
     }
 
@@ -233,14 +287,21 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         )
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) {
-        scheduleCursorHide()
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
+        updatePresentation()
     }
 
-    func windowWillExitFullScreen(_ notification: Notification) {
-        resetPreview()
-        cursorTimer?.invalidate()
-        NSCursor.setHiddenUntilMouseMoves(false)
+    private func updatePresentation() {
+        // These options are scoped to Dayflip while it is the active app.
+        let immersive = window?.isImmersive == true
+        NSApp.presentationOptions = immersive ? [.hideDock, .hideMenuBar] : []
+        if immersive {
+            scheduleCursorHide()
+        } else {
+            cursorTimer?.invalidate()
+            NSCursor.setHiddenUntilMouseMoves(false)
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -254,7 +315,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     private func scheduleCursorHide() {
-        guard let window, window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
+        guard let window, window.isKeyWindow, window.isImmersive else { return }
         if let cursorTimer, cursorTimer.isValid {
             cursorTimer.fireDate = Date(timeIntervalSinceNow: 2)
             return
@@ -265,7 +326,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func hideCursor() {
-        guard let window, window.isKeyWindow, window.styleMask.contains(.fullScreen) else { return }
+        guard let window, window.isKeyWindow, window.isImmersive else { return }
         NSCursor.setHiddenUntilMouseMoves(true)
     }
 
@@ -295,7 +356,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let tip = NSMenuItem(title: "全屏时按住空格查看日期", action: nil, keyEquivalent: "")
         tip.isEnabled = false
         view.addItem(tip)
-        view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        view.addItem(withTitle: "关闭窗口", action: #selector(closeManual), keyEquivalent: "w").target = self
         NSApp.mainMenu = bar
         let menu = dayButton.menu
         func command(_ title: String, _ action: Selector) {
@@ -353,7 +414,9 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         case #selector(toggleFormat):
             menuItem.state = use24Hour ? .on : .off
         case #selector(toggleFullScreen):
-            menuItem.title = window?.styleMask.contains(.fullScreen) == true ? "退出全屏" : "进入全屏"
+            menuItem.title = window?.isImmersive == true ? "退出全屏" : "进入全屏"
+            return window != nil
+        case #selector(closeManual):
             return window != nil
         case #selector(zoomIn):
             return zoom < ClockView.zoomRange.upperBound
@@ -384,6 +447,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func toggleFullScreen() { window?.toggleFullScreen(nil) }
+    @objc private func closeManual() { window?.close() }
     @objc private func zoomIn() { setZoom(zoom + 1) }
     @objc private func zoomOut() { setZoom(zoom - 1) }
     @objc private func resetZoom() { setZoom(0) }
