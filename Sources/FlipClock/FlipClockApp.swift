@@ -12,6 +12,17 @@ enum FlipClockApp {
     }
 }
 
+/// Route Escape before the first responder tries to cancel editing.
+private final class ClockWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, styleMask.contains(.fullScreen) {
+            if !event.isARepeat { toggleFullScreen(nil) }
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
 @MainActor
 final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
@@ -26,7 +37,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         use24Hour = defaults.bool(forKey: "use24Hour")
         let range = ClockView.zoomRange
         clock.zoom = min(range.upperBound, max(range.lowerBound, defaults.integer(forKey: "zoom")))
-        window = NSWindow(
+        window = ClockWindow(
             contentRect: clock.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
@@ -55,11 +66,9 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             self, selector: #selector(resync), name: NSWorkspace.didWakeNotification, object: nil
         )
         refresh(animate: false)
-        if CommandLine.arguments.contains("--windowed") {
-            window.orderBack(nil)
-        } else {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if !CommandLine.arguments.contains("--windowed") {
             window.toggleFullScreen(nil)
         }
     }

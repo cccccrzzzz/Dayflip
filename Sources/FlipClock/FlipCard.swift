@@ -54,6 +54,10 @@ final class FlipCard {
             clip.anchorPoint = CGPoint(x: 0.5, y: top ? 0 : 1)
             clip.position = pivot
             clip.masksToBounds = true
+            clip.cornerRadius = height * CardArtwork.cornerFraction
+            clip.maskedCorners = top
+                ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+                : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
             let face = CALayer()
             face.frame = stack.bounds.offsetBy(dx: 0, dy: top ? -height / 2 : 0)
             face.contents = image
@@ -72,9 +76,6 @@ final class FlipCard {
         _ = leaf(old, top: false)
         let outgoing = leaf(old, top: true)
         let incoming = leaf(new, top: false)
-        let start = stack.convertTime(CACurrentMediaTime(), from: nil)
-        let halfTurn = 0.215
-
         func animate(_ flap: CALayer, outgoing: Bool) {
             let shade = CALayer()
             shade.frame = flap.bounds
@@ -83,19 +84,23 @@ final class FlipCard {
             flap.addSublayer(shade)
 
             let angle = Double.pi / 2
-            let turn = CABasicAnimation(keyPath: "transform.rotation.x")
-            turn.fromValue = outgoing ? 0 : -angle
-            turn.toValue = outgoing ? angle : 0
-            let shadow = CABasicAnimation(keyPath: "opacity")
-            shadow.fromValue = outgoing ? 0 : 0.56
-            shadow.toValue = outgoing ? 0.56 : 0
+            let turn = CAKeyframeAnimation(keyPath: "transform.rotation.x")
+            let shadow = CAKeyframeAnimation(keyPath: "opacity")
+            // Zero begin time resolves at transaction commit for both cards. The
+            // second leaf waits edge-on, lands, then settles after a slight rebound.
+            turn.values = outgoing ? [0, angle] : [-angle, -angle, 0, -0.048, 0]
+            shadow.values = outgoing ? [0, 0.56] : [0.56, 0.56, 0, 0.025, 0]
             for animation in [turn, shadow] {
-                animation.beginTime = start + (outgoing ? 0 : halfTurn)
-                animation.duration = outgoing ? halfTurn : 0.27
-                animation.timingFunction = outgoing
-                    ? CAMediaTimingFunction(controlPoints: 0.48, 0, 0.84, 0.51)
-                    : CAMediaTimingFunction(controlPoints: 0.14, 0.62, 0.32, 1)
-                animation.fillMode = .backwards
+                animation.duration = outgoing ? 0.205 : 0.5
+                animation.keyTimes = outgoing ? [0, 1] : [0, 0.41, 0.79, 0.88, 1]
+                animation.timingFunctions = outgoing
+                    ? [CAMediaTimingFunction(controlPoints: 0.48, 0, 0.84, 0.51)]
+                    : [
+                        CAMediaTimingFunction(name: .linear),
+                        CAMediaTimingFunction(controlPoints: 0.19, 0.59, 0.47, 0.93),
+                        CAMediaTimingFunction(name: .easeOut),
+                        CAMediaTimingFunction(name: .easeInEaseOut),
+                    ]
             }
             if outgoing { flap.transform = CATransform3DMakeRotation(.pi / 2, 1, 0, 0) }
             flap.add(turn, forKey: "flip")

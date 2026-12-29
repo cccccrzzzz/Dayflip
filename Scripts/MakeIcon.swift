@@ -1,5 +1,4 @@
 import AppKit
-import CoreText
 
 // Work in a 1024-point square, with the fold at y = 512.
 func color(_ rgb: Int) -> CGColor {
@@ -13,26 +12,8 @@ func rounded(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
 }
 
 func numerals() -> CGPath {
-    let font = NSFont.systemFont(ofSize: 600, weight: .heavy) as CTFont
-    var characters = Array("12".utf16)
-    let count = characters.count
-    var glyphs = [CGGlyph](repeating: 0, count: count)
-    CTFontGetGlyphsForCharacters(font, &characters, &glyphs, count)
-    let paths = glyphs.map { CTFontCreatePathForGlyph(font, $0, nil)! }
-    let gap: CGFloat = 52
-    let width = paths.reduce(CGFloat.zero) { $0 + $1.boundingBoxOfPath.width }
-    let scale = min(458 / CTFontGetCapHeight(font), (594 - gap) / width)
-    var x = (1024 - width * scale - gap) / 2
-    let result = CGMutablePath()
-    for path in paths {
-        let bounds = path.boundingBoxOfPath
-        let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
-                                          tx: x - bounds.minX * scale,
-                                          ty: 512 - CTFontGetCapHeight(font) * scale / 2)
-        result.addPath(path, transform: transform)
-        x += bounds.width * scale + gap
-    }
-    return result
+    var transform = CGAffineTransform(a: 0.76, b: 0, c: 0, d: 0.76, tx: 132, ty: 132)
+    return DialDigits.path(for: "12").copy(using: &transform)!
 }
 
 let digits = numerals()
@@ -87,21 +68,23 @@ func render(_ pixels: Int) -> Data {
     for x: CGFloat in [152, 872] {
         let pin = CGRect(x: x - 15, y: 472, width: 30, height: 80)
         shade(rounded(pin.insetBy(dx: -6, dy: -6), 13), [0x080809, 0x343538])
-        shade(rounded(pin, 8), [0xb15723, 0xffbd71, 0xec873b, 0x873b1a])
+        shade(rounded(pin, 8), [0x343537, 0x929396, 0x48494c, 0x191a1d])
     }
     let bitmap = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     return bitmap.representation(using: .png, properties: [:])!
 }
 
-guard CommandLine.arguments.count == 2 else {
-    fatalError("Usage: swift Scripts/MakeIcon.swift <output.iconset>")
-}
-let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-for size in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let suffix = scale == 2 ? "@2x" : ""
-        let file = output.appendingPathComponent("icon_\(size)x\(size)\(suffix).png")
-        try render(size * scale).write(to: file)
+@main
+enum MakeIcon {
+    static func main() throws {
+        let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for size in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let suffix = scale == 2 ? "@2x" : ""
+                let file = output.appendingPathComponent("icon_\(size)x\(size)\(suffix).png")
+                try render(size * scale).write(to: file)
+            }
+        }
     }
 }

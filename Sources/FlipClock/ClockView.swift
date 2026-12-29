@@ -7,11 +7,11 @@ struct ClockLayout {
 
     init(size: CGSize, scale: CGFloat, zoom: Int) {
         // Snap the hinge and both edges to device pixels, even on a 1× display.
-        let widthFraction = 0.80 + CGFloat(zoom) * 0.04
-        let available = min(size.width / 2.045, size.height * CardArtwork.aspect)
+        let widthFraction = 0.92 + CGFloat(zoom) * (zoom > 0 ? 0.015 : 0.045)
+        let available = min(size.width / 2.08, size.height)
         let w = floor(available * widthFraction * scale / 2) * 2
-        let h = floor(w / CardArtwork.aspect / 2) * 2
-        let halfGap = (w * 0.0225).rounded()
+        let h = w
+        let halfGap = (w * 0.04).rounded()
         let mid = (size.width * scale / 2).rounded()
         let y = ((size.height * scale - h) / 2).rounded()
         left = CGRect(x: (mid - halfGap - w) / scale, y: y / scale, width: w / scale, height: h / scale)

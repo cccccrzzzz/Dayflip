@@ -3,6 +3,20 @@ import XCTest
 @testable import FlipClock
 
 final class DisplayTests: XCTestCase {
+    func testNumeralBoundsAndCounters() {
+        for value in 0..<60 {
+            let path = DialDigits.path(for: String(format: "%02d", value))
+            let box = path.boundingBoxOfPath
+            XCTAssertGreaterThanOrEqual(box.minX, 55)
+            XCTAssertLessThanOrEqual(box.maxX, 945)
+            XCTAssertEqual(box.midY, 500, accuracy: 5)
+            XCTAssertGreaterThanOrEqual(box.height, 740)
+        }
+        let zero = DialDigits.path(for: "0")
+        XCTAssertFalse(zero.contains(CGPoint(x: 500, y: 500), using: .evenOdd))
+        XCTAssertTrue(zero.contains(CGPoint(x: 350, y: 500), using: .evenOdd))
+    }
+
     @MainActor
     func testLayoutFitsAndKeepsHingeOnPixelGrid() async {
         for size in [CGSize(width: 320, height: 180), CGSize(width: 1512, height: 982),
@@ -26,7 +40,7 @@ final class DisplayTests: XCTestCase {
     @MainActor
     func testChangingDigitsUsesTemporaryLeavesAndCanBeInterrupted() async throws {
         let card = FlipCard()
-        card.layer.frame = CGRect(x: 0, y: 0, width: 250, height: 230)
+        card.layer.frame = CGRect(x: 0, y: 0, width: 250, height: 250)
         card.show("59", scale: 2, animated: false)
         XCTAssertNotNil(card.layer.contents)
         card.show("59", scale: 2, animated: true)
@@ -35,8 +49,8 @@ final class DisplayTests: XCTestCase {
         let stack = try XCTUnwrap(card.layer.sublayers?.first)
         let leaves = try XCTUnwrap(stack.sublayers)
         XCTAssertEqual(leaves.count, 3)
-        XCTAssertEqual(leaves[1].frame.minY, 115, accuracy: 0.001)
-        XCTAssertEqual(leaves[2].frame.maxY, 115)
+        XCTAssertEqual(leaves[1].frame.minY, 125, accuracy: 0.001)
+        XCTAssertEqual(leaves[2].frame.maxY, 125)
         XCTAssertNotNil(leaves[1].animation(forKey: "flip"))
         XCTAssertNotNil(leaves[2].animation(forKey: "flip"))
         card.show("52", scale: 2, animated: false)
@@ -51,7 +65,10 @@ final class DisplayTests: XCTestCase {
         let layer = try XCTUnwrap(clock.layer)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        for (hour, minute, use24) in [(9, 41, true), (21, 8, false), (12, 0, false), (23, 59, true)] {
+        for (hour, minute, use24) in [
+            (9, 41, true), (21, 8, false), (12, 0, false), (23, 59, true),
+            (9, 0, false), (16, 27, true), (11, 11, false), (20, 48, true),
+        ] {
             let date = Date(timeIntervalSinceReferenceDate: TimeInterval((hour * 60 + minute) * 60))
             let reading = ClockReading(date: date, use24Hour: use24, calendar: calendar)
             clock.display(reading, animate: false)

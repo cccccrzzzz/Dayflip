@@ -9,8 +9,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/FlipClock" "$app/Contents/MacOS/FlipClock"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 
-if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns ]]; then
-    swift Scripts/MakeIcon.swift .build/AppIcon.iconset
+if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns ||
+      Sources/FlipClock/DialDigits.swift -nt .build/AppIcon.icns ]]; then
+    swiftc -parse-as-library Scripts/MakeIcon.swift Sources/FlipClock/DialDigits.swift -o .build/MakeIcon
+    .build/MakeIcon .build/AppIcon.iconset
     iconutil -c icns .build/AppIcon.iconset --output .build/AppIcon.icns
 fi
 install -m 644 .build/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
