@@ -1,14 +1,14 @@
 import AppKit
 import CoreText
 
-/// One 8-bit grayscale texture per tile. Geometry is in a 1000-unit square.
+/// One byte per pixel, including the indexed amber display. Each design is 1000 units tall.
 @MainActor
 enum CardArtwork {
-    static let cornerFraction: CGFloat = 0.084
     private static let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
     private static let marker = NSFont.systemFont(ofSize: 103, weight: .bold, width: .condensed) as CTFont
 
-    static func render(_ text: String, period: String?, caption: String? = nil, pixels: CGSize) -> CGImage? {
+    static func render(_ text: String, period: String?, caption: String? = nil,
+                       pixels: CGSize, style: ClockStyle = .classic) -> CGImage? {
         guard pixels.width >= 2, pixels.height >= 2,
             let context = CGContext(
                 data: nil, width: Int(pixels.width), height: Int(pixels.height),
@@ -17,11 +17,32 @@ enum CardArtwork {
             )
         else { return nil }
 
-        context.scaleBy(x: pixels.width / 1000, y: pixels.height / 1000)
+        let width: CGFloat = style == .departures ? 600 : 1000
+        context.scaleBy(x: pixels.width / width, y: pixels.height / 1000)
+        context.setFillColor(gray: style == .mono ? 1 : 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 1000))
+        switch style {
+        case .classic:
+            drawClassic(context, text: text, period: period, caption: caption, pixels: pixels)
+        case .ghost:
+            drawGhost(context, text: text, period: period, caption: caption)
+        case .departures:
+            DeparturesArtwork.draw(context, text: text, period: period, caption: caption)
+        case .mono:
+            drawMono(context, text: text, period: period, caption: caption)
+        case .matrix:
+            MatrixArtwork.draw(context, text: text, period: period, caption: caption)
+        case .studio:
+            StudioArtwork.draw(context, text: text, period: period, caption: caption)
+        }
+        guard let image = context.makeImage() else { return nil }
+        return style == .matrix ? amberImage(image) : image
+    }
+
+    private static func drawClassic(_ context: CGContext, text: String, period: String?,
+                                    caption: String?, pixels: CGSize) {
         let rect = CGRect(x: 0, y: 0, width: 1000, height: 1000)
-        context.setFillColor(gray: 0, alpha: 1)
-        context.fill(rect)
-        let radius = rect.width * cornerFraction
+        let radius = rect.width * ClockStyle.classic.cornerFraction
         context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
         context.clip()
 
@@ -63,7 +84,88 @@ enum CardArtwork {
         let halfGap = max(1, (pixels.height * 0.005).rounded()) * 1000 / pixels.height
         context.setFillColor(gray: 0, alpha: 1)
         context.fill(CGRect(x: 0, y: 500 - halfGap, width: 1000, height: 2 * halfGap))
-        return context.makeImage()
+    }
+
+    private static func drawGhost(_ c: CGContext, text: String, period: String?, caption: String?) {
+        c.setFillColor(gray: 0.96, alpha: 1)
+        c.addPath(DialDigits.path(for: text))
+        c.fillPath(using: .evenOdd)
+        let half = max(1, (1.8 * c.ctm.d).rounded()) / c.ctm.d
+        c.setFillColor(gray: 0, alpha: 1)
+        c.fill(CGRect(x: 0, y: 500 - half, width: 1000, height: 2 * half))
+        if let label = caption ?? period {
+            typeset(label, font: .systemFont(ofSize: 60, weight: .medium),
+                    in: CGRect(x: 250, y: 19, width: 500, height: 44),
+                    gray: 0.68, context: c, tracking: 12)
+        }
+    }
+
+    private static func drawMono(_ c: CGContext, text: String, period: String?, caption: String?) {
+        // A tabular font keeps the baseline and the width of each position constant.
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 760, weight: .thin)
+        let path = outlines(text, font: font, tracking: -28)
+        let box = path.boundingBoxOfPath
+        if !box.isEmpty {
+            c.saveGState()
+            c.translateBy(x: 500 - box.midX, y: 500 - font.capHeight / 2)
+            c.setFillColor(gray: 0.09, alpha: 1)
+            c.addPath(path)
+            c.fillPath()
+            c.restoreGState()
+        }
+        if let label = caption ?? period {
+            typeset(label, font: .systemFont(ofSize: 60, weight: .medium),
+                    in: CGRect(x: 240, y: 95, width: 520, height: 44),
+                    gray: 0.32, context: c, tracking: 12)
+        }
+    }
+
+    private static let amber: CGColorSpace? = {
+        var table = [UInt8]()
+        for index in 0...255 {
+            let t = Double(index) / 255
+            table.append(UInt8(min(255, (t * 330).rounded())))
+            table.append(UInt8((pow(t, 1.35) * 191).rounded()))
+            table.append(UInt8((pow(t, 4) * 73).rounded()))
+        }
+        return CGColorSpace(indexedBaseSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            last: 255, colorTable: table)
+    }()
+
+    private static func amberImage(_ image: CGImage) -> CGImage {
+        guard let amber, let provider = image.dataProvider else { return image }
+        return CGImage(width: image.width, height: image.height, bitsPerComponent: 8, bitsPerPixel: 8,
+                       bytesPerRow: image.bytesPerRow, space: amber, bitmapInfo: image.bitmapInfo,
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) ?? image
+    }
+
+    static func typeset(_ text: String, font: NSFont, in box: CGRect,
+                        gray: CGFloat, context: CGContext, tracking: CGFloat = 0) {
+        let path = outlines(text, font: font, tracking: tracking)
+        let ink = path.boundingBoxOfPath
+        guard !ink.isEmpty else { return }
+        let fit = min(box.width / ink.width, box.height / ink.height)
+        context.saveGState()
+        context.translateBy(x: box.midX, y: box.midY)
+        context.scaleBy(x: fit, y: fit)
+        context.translateBy(x: -ink.midX, y: -ink.midY)
+        context.addPath(path)
+        context.setFillColor(gray: gray, alpha: 1)
+        context.fillPath()
+        context.restoreGState()
+    }
+
+    private static func outlines(_ text: String, font: NSFont, tracking: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        var x: CGFloat = 0
+        for var character in text.utf16 {
+            var glyph = CGGlyph()
+            guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1),
+                  let outline = CTFontCreatePathForGlyph(font, glyph, nil) else { continue }
+            path.addPath(outline, transform: CGAffineTransform(translationX: x, y: 0))
+            x += CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, nil, 1) + tracking
+        }
+        return path
     }
 
     private static func labelPath(_ text: String, spacing: CGFloat = 5) -> CGPath {

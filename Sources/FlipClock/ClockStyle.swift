@@ -1,0 +1,38 @@
+import Foundation
+
+/// Stable values in UserDefaults. No view or artwork is loaded by the menu.
+enum ClockStyle: String, CaseIterable {
+    case classic, ghost, departures, mono, matrix, studio
+
+    init(preference: String?) {
+        self = preference.flatMap(Self.init(rawValue:)) ?? .classic
+    }
+
+    var title: String {
+        switch self {
+        case .classic: "Classic · 经典翻牌"
+        case .ghost: "Ghost · 无框悬字"
+        case .departures: "Departures · 航站楼"
+        case .mono: "Mono · 瑞士排版"
+        case .matrix: "Matrix · 琥珀点阵"
+        case .studio: "Studio · 机械桌钟"
+        }
+    }
+
+    var tileCount: Int { self == .departures ? 4 : 2 }
+
+    var cornerFraction: CGFloat {
+        switch self {
+        case .classic: 0.084
+        case .departures: 0.025
+        case .studio: 0.078
+        case .ghost, .mono, .matrix: 0
+        }
+    }
+
+    func neighbor(previous: Bool) -> Self {
+        let choices = Self.allCases
+        let index = choices.firstIndex(of: self)!
+        return choices[(index + (previous ? choices.count - 1 : 1)) % choices.count]
+    }
+}

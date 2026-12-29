@@ -19,6 +19,7 @@ final class ClockWindow: NSWindow {
     private var windowedFrame: NSRect?
     var isImmersive: Bool { windowedFrame != nil }
     var onModeChange: (() -> Void)?
+    var onCycleStyle: ((_ previous: Bool) -> Void)?
     private(set) var showingDate = false
     var onDateChange: ((_ animate: Bool) -> Void)?
 
@@ -59,6 +60,11 @@ final class ClockWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 123 || event.keyCode == 124,
+           event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
+            if !event.isARepeat { onCycleStyle?(event.keyCode == 123) }
+            return
+        }
         if event.type == .keyUp, event.keyCode == 49, showingDate {
             endDatePreview(animate: true)
             return
@@ -96,11 +102,13 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private let defaults = UserDefaults.standard
     private var use24Hour = true
     private var nightDimming = true
+    private var style = ClockStyle.classic
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         defaults.register(defaults: ["use24Hour": true, "idleMinutes": 5, "nightDimming": true])
         use24Hour = defaults.bool(forKey: "use24Hour")
         nightDimming = defaults.bool(forKey: "nightDimming")
+        style = ClockStyle(preference: defaults.string(forKey: "clockStyle"))
         let range = ClockView.zoomRange
         zoom = min(range.upperBound, max(range.lowerBound, defaults.integer(forKey: "zoom")))
         let stored = defaults.integer(forKey: "idleMinutes")
@@ -152,6 +160,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             return
         }
         let face = ClockView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        face.style = style
         face.zoom = zoom
         let panel = IdlePanel(screen: screen, clock: face)
         panel.onDismiss = { [weak self] in self?.dismissOverlay() }
@@ -204,6 +213,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         monitor.mode = .manual
         NSApp.setActivationPolicy(.regular)
         let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
+        clock.style = style
         clock.zoom = zoom
         clock.menu = displayMenu.copy() as? NSMenu
         clock.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
@@ -215,6 +225,10 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         self.window = window
         window.onDateChange = { [weak self] animate in self?.refresh(animate: animate) }
         window.onModeChange = { [weak self] in self?.updatePresentation() }
+        window.onCycleStyle = { [weak self] previous in
+            guard let self else { return }
+            self.setStyle(self.style.neighbor(previous: previous))
+        }
         window.title = appName
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -330,6 +344,17 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         NSCursor.setHiddenUntilMouseMoves(true)
     }
 
+    private func addStyleMenu(to menu: NSMenu) {
+        let styles = NSMenu(title: "时钟样式")
+        for style in ClockStyle.allCases {
+            let item = styles.addItem(withTitle: style.title, action: #selector(chooseStyle(_:)),
+                                      keyEquivalent: "")
+            item.representedObject = style.rawValue
+            item.target = self
+        }
+        menu.addItem(withTitle: styles.title, action: nil, keyEquivalent: "").submenu = styles
+    }
+
     private func installMenus() {
         let bar = NSMenu()
         let appMenu = NSMenu()
@@ -345,6 +370,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             item.keyEquivalentModifierMask = []
             item.target = self
         }
+        addStyleMenu(to: view)
         add("24 小时制", #selector(toggleFormat), "h")
         add("夜间调暗（22:00–07:00）", #selector(toggleNightDimming), "")
         view.addItem(.separator())
@@ -353,7 +379,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         add("恢复默认大小", #selector(resetZoom), "0")
         view.addItem(.separator())
         add("进入全屏", #selector(toggleFullScreen), "f")
-        let tip = NSMenuItem(title: "全屏时按住空格查看日期", action: nil, keyEquivalent: "")
+        let tip = NSMenuItem(title: "← → 切换样式 · 全屏按住空格看日期", action: nil, keyEquivalent: "")
         tip.isEnabled = false
         view.addItem(tip)
         view.addItem(withTitle: "关闭窗口", action: #selector(closeManual), keyEquivalent: "w").target = self
@@ -363,6 +389,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
         command("打开全屏时钟", #selector(showManual))
+        addStyleMenu(to: menu)
         menu.addItem(.separator())
         let times = NSMenu(title: "空闲后显示")
         for minutes in Self.durations {
@@ -396,6 +423,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(chooseStyle(_:)):
+            menuItem.state = menuItem.representedObject as? String == style.rawValue ? .on : .off
         case #selector(togglePause):
             if let end = monitor.pausedUntil {
                 let time = ClockReading(date: end, use24Hour: use24Hour).accessibilityText
@@ -424,6 +453,18 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         default: break
         }
         return true
+    }
+
+    @objc private func chooseStyle(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String, let choice = ClockStyle(rawValue: value) else { return }
+        setStyle(choice)
+    }
+
+    private func setStyle(_ choice: ClockStyle) {
+        guard choice != style else { return }
+        style = choice
+        defaults.set(choice.rawValue, forKey: "clockStyle")
+        clock?.style = choice
     }
 
     @objc private func toggleFormat() {

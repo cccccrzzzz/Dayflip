@@ -12,6 +12,7 @@ final class FlipCard {
     private static let origin: CFTimeInterval = 1
     private static let duration: CFTimeInterval = 0.5
     let layer = CALayer()
+    private let style: ClockStyle
     private var transition: CALayer?
     private var current: Face?
     private var opposite: Face?
@@ -19,14 +20,21 @@ final class FlipCard {
     private var queued: (() -> Void)?
     private var sizeInPixels: CGSize = .zero
 
+    init(style: ClockStyle = .classic) { self.style = style }
+
     func show(_ text: String, period: String? = nil, caption: String? = nil,
               scale: CGFloat, animated: Bool, upward: Bool = false,
               at time: CFTimeInterval = CACurrentMediaTime()) {
-        let pixels = CGSize(
+        var pixels = CGSize(
             width: (layer.bounds.width * scale).rounded(),
             height: (layer.bounds.height * scale).rounded()
         )
-        let key = text + (period ?? "") + (caption ?? "")
+        // Core Animation expands indexed colors when compositing. At 800 px each
+        // LED is already 31 px across, even on the largest dot-matrix face.
+        if style == .matrix, pixels.height > 800 {
+            pixels = CGSize(width: 800, height: 800)
+        }
+        let key = text + (period ?? "") + (caption.map { "|" + $0 } ?? "")
         let sameSize = sizeInPixels == pixels
         queued = nil
         guard current?.key != key || !sameSize else {
@@ -51,7 +59,8 @@ final class FlipCard {
             }
             return
         }
-        guard let image = CardArtwork.render(text, period: period, caption: caption, pixels: pixels) else { return }
+        guard let image = CardArtwork.render(text, period: period, caption: caption,
+                                             pixels: pixels, style: style) else { return }
         let old = current
         finish()
         layer.contentsScale = scale
@@ -119,7 +128,7 @@ final class FlipCard {
             clip.anchorPoint = CGPoint(x: 0.5, y: top ? 0 : 1)
             clip.position = pivot
             clip.masksToBounds = true
-            clip.cornerRadius = height * CardArtwork.cornerFraction
+            clip.cornerRadius = height * style.cornerFraction
             clip.maskedCorners = top
                 ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
                 : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
@@ -138,7 +147,8 @@ final class FlipCard {
         func animate(_ flap: CALayer, outgoing: Bool) {
             let shade = CALayer()
             shade.frame = flap.bounds
-            shade.backgroundColor = NSColor.black.cgColor
+            // Ghost has no visible plate at rest. A faint reflection reveals the moving leaf.
+            shade.backgroundColor = (style == .ghost ? NSColor.white.withAlphaComponent(0.13) : .black).cgColor
             shade.opacity = outgoing ? 0.56 : 0
             flap.addSublayer(shade)
 
@@ -147,7 +157,7 @@ final class FlipCard {
             let shadow = CAKeyframeAnimation(keyPath: "opacity")
             // Both directions share the same local timeline. Retain the outgoing
             // animation after it reaches the hinge so a later reversal can replay it.
-            let rebound = !dateFlip && !outgoing
+            let rebound = !dateFlip && !outgoing && style != .mono && style != .ghost
             turn.values = outgoing ? [0, angle] : [-angle, 0]
             shadow.values = outgoing ? [0, 0.56] : [0.56, 0]
             if rebound {
@@ -170,7 +180,7 @@ final class FlipCard {
                 } else {
                     // A spring settling at the end would hesitate on reversal.
                     // For date flips, mirror the easing at the hinge instead.
-                    animation.duration = dateFlip ? Self.duration / 2 : 0.205
+                    animation.duration = dateFlip || style == .ghost || style == .mono ? Self.duration / 2 : 0.205
                     if !outgoing { animation.beginTime += Self.duration / 2 }
                     animation.timingFunctions = [outgoing
                         ? CAMediaTimingFunction(controlPoints: 0.48, 0, 0.84, 0.51)
