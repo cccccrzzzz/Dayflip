@@ -27,12 +27,10 @@ final class FlipCard {
         let image: CGImage
     }
 
-    private static let origin: CFTimeInterval = 1
-    private var duration: CFTimeInterval = 0
     let layer = CALayer()
     var frameRate: CAFrameRateRange = .default
     private let style: ClockStyle
-    private var transition: CALayer?
+    private(set) var transition: CardTimeline?
     private var current: Face?
     private var opposite: Face?
     private var completion: Task<Void, Never>?
@@ -111,9 +109,9 @@ final class FlipCard {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if animated, sameSize, let stack = transition {
+        if animated, sameSize, let timeline = transition {
             if opposite?.key == key {
-                reverse(stack, at: time)
+                reverse(timeline, at: time)
                 return
             }
             if current?.key.isDate == key.isDate {
@@ -129,7 +127,7 @@ final class FlipCard {
                let next = image(for: key, pixels: pixels) {
                 replaceContents(in: layer, from: previous.image, to: next)
                 opposite = Face(key: key, image: next)
-                reverse(stack, at: time)
+                reverse(timeline, at: time)
                 return
             }
         }
@@ -149,18 +147,15 @@ final class FlipCard {
         let end = upward ? old.image : image
         layer.contents = end
         let dateFlip = upward || key.isDate
-        duration = style.motion.duration(forDate: dateFlip)
-        let stack = CALayer()
-        stack.frame = layer.bounds
-        layer.addSublayer(stack)
-        transition = stack
+        let duration = style.motion.duration(forDate: dateFlip)
+        let timeline = CardTimeline(on: layer, duration: duration, frameRate: frameRate)
+        transition = timeline
         if style.motion == .flip {
-            flip(on: stack, from: start, to: end, dateFlip: dateFlip)
+            flip(on: timeline, from: start, to: end, dateFlip: dateFlip)
         } else {
-            CardMotion.install(style.motion, on: stack, from: start, to: end, scale: scale,
-                               origin: Self.origin, duration: duration, frameRate: frameRate)
+            CardMotion.install(style.motion, on: timeline, from: start, to: end, scale: scale)
         }
-        play(stack, from: upward ? duration : 0, upward: upward, at: time)
+        play(timeline, from: upward ? duration : 0, upward: upward, at: time)
     }
 
     private func image(for key: CardValue, pixels: CGSize) -> CGImage? {
@@ -173,19 +168,13 @@ final class FlipCard {
         for child in node.sublayers ?? [] { replaceContents(in: child, from: old, to: new) }
     }
 
-    private func reverse(_ stack: CALayer, at time: CFTimeInterval) {
+    private func reverse(_ timeline: CardTimeline, at time: CFTimeInterval) {
         (current, opposite) = (opposite, current)
-        let position = stack.convertTime(time, from: nil) - Self.origin
-        play(stack, from: position, upward: stack.speed > 0, at: time)
+        play(timeline, from: timeline.position(at: time), upward: !timeline.returning, at: time)
     }
 
-    private func play(_ stack: CALayer, from position: CFTimeInterval, upward: Bool, at time: CFTimeInterval) {
-        let offset = min(duration, max(0, position))
-        // Rebase the stack's local time without touching either leaf animation.
-        stack.beginTime = layer.convertTime(time, from: nil)
-        stack.timeOffset = Self.origin + offset
-        stack.speed = upward ? -1 : 1
-        let deadline = time + (upward ? offset : duration - offset)
+    private func play(_ timeline: CardTimeline, from position: CFTimeInterval, upward: Bool, at time: CFTimeInterval) {
+        let deadline = timeline.play(from: position, returning: upward, at: time)
         completion?.cancel()
         completion = Task { @MainActor [weak self] in
             let remaining = max(0, deadline - CACurrentMediaTime())
@@ -206,16 +195,18 @@ final class FlipCard {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.contents = current?.image
-        transition.removeFromSuperlayer()
+        transition.stack.removeFromSuperlayer()
         self.transition = nil
         CATransaction.commit()
     }
 
-    private func flip(on stack: CALayer, from old: CGImage, to new: CGImage, dateFlip: Bool) {
+    private func flip(on timeline: CardTimeline, from old: CGImage, to new: CGImage, dateFlip: Bool) {
+        let stack = timeline.stack
+        let duration = timeline.duration
         let height = stack.bounds.height
         let pivot = CGPoint(x: stack.bounds.midX, y: height / 2)
         var perspective = CATransform3DIdentity
-        perspective.m34 = -1 / (height * 4.5)
+        perspective.m34 = -1 / (height * (dateFlip ? 9 : 4.5))
         stack.sublayerTransform = perspective
 
         // Sample a half of the existing texture directly. The CGImage already has
@@ -244,45 +235,38 @@ final class FlipCard {
             shade.opacity = outgoing ? 0.56 : 0
             flap.addSublayer(shade)
 
-            let angle = Double.pi / 2
-            let turn = CAKeyframeAnimation(keyPath: "transform.rotation.x")
-            let shadow = CAKeyframeAnimation(keyPath: "opacity")
-            // Both directions share the same local timeline. Retain the outgoing
-            // animation after it reaches the hinge so a later reversal can replay it.
-            let rebound = !dateFlip && !outgoing
-            turn.values = outgoing ? [0, angle] : [-angle, 0]
-            shadow.values = outgoing ? [0, 0.56] : [0.56, 0]
-            if rebound {
-                turn.values = [-angle, -angle, 0, -0.048, 0]
-                shadow.values = [0.56, 0.56, 0, 0.025, 0]
-            }
-            for animation in [turn, shadow] {
-                animation.preferredFrameRateRange = frameRate
-                animation.beginTime = Self.origin
-                animation.fillMode = .both
-                animation.isRemovedOnCompletion = false
-                if rebound {
-                    animation.duration = duration
-                    animation.keyTimes = [0, 0.41, 0.79, 0.88, 1]
-                    animation.timingFunctions = [
-                        CAMediaTimingFunction(name: .linear),
-                        CAMediaTimingFunction(controlPoints: 0.19, 0.59, 0.47, 0.93),
-                        CAMediaTimingFunction(name: .easeOut),
-                        CAMediaTimingFunction(name: .easeInEaseOut),
-                    ]
+            let angle = CGFloat.pi / 2
+            if outgoing { flap.transform = CATransform3DMakeRotation(angle, 1, 0, 0) }
+            if !dateFlip && !outgoing {
+                let times = [0.0, 0.41, 0.79, 0.88, 1.0]
+                let curves = [
+                    CAMediaTimingFunction(name: .linear),
+                    CAMediaTimingFunction(controlPoints: 0.19, 0.59, 0.47, 0.93),
+                    CAMediaTimingFunction(name: .easeOut),
+                    CAMediaTimingFunction(name: .easeInEaseOut),
+                ]
+                timeline.add(flap, "transform.rotation.x", key: "flip", values: [-angle, -angle, 0, -0.048, 0],
+                             times: times, curves: curves)
+                timeline.add(shade, "opacity", key: "shade", values: [0.56, 0.56, 0, 0.025, 0],
+                             times: times, curves: curves)
+            } else {
+                // A rotating leaf moves fastest on screen near 90 degrees. Reduce
+                // angular speed towards the hinge, then mirror it on the other side.
+                let curve: CAMediaTimingFunction
+                if dateFlip {
+                    curve = outgoing
+                        ? CAMediaTimingFunction(controlPoints: 1/3, 0.45, 2/3, 0.775)
+                        : CAMediaTimingFunction(controlPoints: 1/3, 0.225, 2/3, 0.55)
                 } else {
-                    // A spring settling at the end would hesitate on reversal.
-                    // For date flips, mirror the easing at the hinge instead.
-                    animation.duration = dateFlip ? duration / 2 : 0.205
-                    if !outgoing { animation.beginTime += duration / 2 }
-                    animation.timingFunctions = [outgoing
-                        ? CAMediaTimingFunction(controlPoints: 0.36, dateFlip ? 0.16 : 0, 0.78, 0.48)
-                        : CAMediaTimingFunction(controlPoints: 0.22, 0.52, 0.64, dateFlip ? 0.84 : 1)]
+                    curve = CAMediaTimingFunction(controlPoints: 0.36, 0, 0.78, 0.48)
                 }
+                let length = dateFlip ? duration / 2 : 0.205
+                let delay = outgoing ? 0 : duration / 2
+                timeline.add(flap, "transform.rotation.x", key: "flip", values: outgoing ? [0, angle] : [-angle, 0],
+                             curves: [curve], delay: delay, length: length)
+                timeline.add(shade, "opacity", key: "shade", values: outgoing ? [0, 0.56] : [0.56, 0],
+                             curves: [curve], delay: delay, length: length)
             }
-            if outgoing { flap.transform = CATransform3DMakeRotation(.pi / 2, 1, 0, 0) }
-            flap.add(turn, forKey: "flip")
-            shade.add(shadow, forKey: "shade")
         }
         animate(outgoing, outgoing: true)
         animate(incoming, outgoing: false)

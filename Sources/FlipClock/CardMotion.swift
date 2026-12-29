@@ -1,11 +1,87 @@
 import AppKit
 
+/// Express both directions as forward-running property animations. A negative parent
+/// layer speed can leave long gaps in the composited frames on the return trip.
+@MainActor
+final class CardTimeline {
+    private struct Track {
+        let target: CALayer
+        let key: String
+        let property: String
+        let values: [CGFloat]
+        let times: [Double]?
+        let curves: [CAMediaTimingFunction]
+        let delay: CFTimeInterval
+        let length: CFTimeInterval
+    }
+
+    let stack = CALayer()
+    let duration: CFTimeInterval
+    private let frameRate: CAFrameRateRange
+    private var tracks: [Track] = []
+    private var start: CFTimeInterval = 0
+    private(set) var returning = false
+
+    init(on layer: CALayer, duration: CFTimeInterval, frameRate: CAFrameRateRange) {
+        self.duration = duration
+        self.frameRate = frameRate
+        stack.frame = layer.bounds
+        layer.addSublayer(stack)
+    }
+
+    func add(_ target: CALayer, _ property: String, key: String? = nil, values: [CGFloat],
+             times: [Double]? = nil, curves: [CAMediaTimingFunction] = [],
+             delay: CFTimeInterval = 0, length: CFTimeInterval? = nil) {
+        tracks.append(Track(target: target, key: key ?? property, property: property,
+                            values: values, times: times, curves: curves,
+                            delay: delay, length: length ?? duration))
+    }
+
+    /// Position on the canonical clock-to-date path, independent of playback direction.
+    func position(at time: CFTimeInterval) -> CFTimeInterval {
+        let elapsed = min(duration, max(0, time - start))
+        return returning ? duration - elapsed : elapsed
+    }
+
+    @discardableResult
+    func play(from position: CFTimeInterval, returning: Bool, at time: CFTimeInterval) -> CFTimeInterval {
+        self.returning = returning
+        start = time - (returning ? duration - position : position)
+        for track in tracks {
+            let animation = CAKeyframeAnimation(keyPath: track.property)
+            let delay = returning ? duration - track.delay - track.length : track.delay
+            animation.beginTime = track.target.convertTime(start + delay, from: nil)
+            animation.duration = track.length
+            animation.preferredFrameRateRange = frameRate
+            animation.fillMode = .both
+            animation.isRemovedOnCompletion = false
+            animation.values = returning ? Array(track.values.reversed()) : track.values
+            if let times = track.times {
+                animation.keyTimes = (returning ? times.reversed().map { 1 - $0 } : times).map(NSNumber.init(value:))
+            }
+            if !track.curves.isEmpty {
+                animation.timingFunctions = returning
+                    ? track.curves.reversed().map { Self.mirrored($0) } : track.curves
+            }
+            track.target.add(animation, forKey: track.key)
+        }
+        return start + duration
+    }
+
+    private static func mirrored(_ curve: CAMediaTimingFunction) -> CAMediaTimingFunction {
+        var a: [Float] = [0, 0], b: [Float] = [0, 0]
+        curve.getControlPoint(at: 1, values: &a)
+        curve.getControlPoint(at: 2, values: &b)
+        return CAMediaTimingFunction(controlPoints: 1 - b[0], 1 - b[1], 1 - a[0], 1 - a[1])
+    }
+}
+
 /// Non-mechanical faces share FlipCard's reversible local timeline.
 @MainActor
 enum CardMotion {
-    static func install(_ motion: ClockStyle.Motion, on stack: CALayer, from old: CGImage, to new: CGImage,
-                        scale: CGFloat, origin: CFTimeInterval, duration: CFTimeInterval,
-                        frameRate: CAFrameRateRange) {
+    static func install(_ motion: ClockStyle.Motion, on timeline: CardTimeline,
+                        from old: CGImage, to new: CGImage, scale: CGFloat) {
+        let stack = timeline.stack
         let bounds = stack.bounds
         let height = bounds.height
         func face(_ image: CGImage, in parent: CALayer) -> CALayer {
@@ -17,22 +93,9 @@ enum CardMotion {
             return layer
         }
 
-        func add(_ animation: CAPropertyAnimation, to layer: CALayer) {
-            animation.beginTime = origin
-            animation.preferredFrameRateRange = frameRate
-            animation.duration = duration
-            animation.fillMode = .both
-            animation.isRemovedOnCompletion = false
-            layer.add(animation, forKey: animation.keyPath)
-        }
-
         func animate(_ layer: CALayer, _ keyPath: String, from: CGFloat, to: CGFloat,
                      easing: CAMediaTimingFunction) {
-            let animation = CABasicAnimation(keyPath: keyPath)
-            animation.fromValue = from
-            animation.toValue = to
-            animation.timingFunction = easing
-            add(animation, to: layer)
+            timeline.add(layer, keyPath, values: [from, to], curves: [easing])
         }
 
         switch motion {
@@ -78,10 +141,7 @@ enum CardMotion {
             stack.masksToBounds = true
             stack.addSublayer(light)
             animate(light, "position.y", from: height, to: 0, easing: sweep)
-            let glow = CAKeyframeAnimation(keyPath: "opacity")
-            glow.values = [0, 1, 1, 0]
-            glow.keyTimes = [0, 0.08, 0.92, 1]
-            add(glow, to: light)
+            timeline.add(light, "opacity", values: [0, 1, 1, 0], times: [0, 0.08, 0.92, 1])
 
         case .flip:
             preconditionFailure("Mechanical transitions use hinged leaves")

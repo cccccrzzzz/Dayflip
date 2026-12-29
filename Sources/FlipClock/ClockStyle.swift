@@ -9,7 +9,7 @@ enum ClockStyle: String, CaseIterable, Sendable {
 
         func duration(forDate: Bool) -> TimeInterval {
             switch self {
-            case .flip: forDate ? 0.30 : 0.50
+            case .flip: forDate ? 0.40 : 0.50
             case .dissolve: 0.20
             case .slide: 0.24
             case .scan: 0.27

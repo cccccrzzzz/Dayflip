@@ -49,6 +49,7 @@ final class MotionTests: XCTestCase {
             let original = card.layer.contents as AnyObject?
             card.show(day, caption: "DAY", scale: 1, animated: true, at: start)
             let stack = try XCTUnwrap(card.layer.sublayers?.first)
+            let timeline = try XCTUnwrap(card.transition)
             let parts = try XCTUnwrap(stack.sublayers)
             let animation: CAAnimation?
             switch style {
@@ -76,11 +77,12 @@ final class MotionTests: XCTestCase {
             var t = start + duration * 0.62
             for i in 0..<81 {
                 let up = i.isMultiple(of: 2)
-                let before = stack.convertTime(t, from: nil)
+                let before = timeline.position(at: t)
                 card.show(up ? time : day, caption: up ? nil : "DAY", scale: 1,
                           animated: true, upward: up, at: t)
-                XCTAssertEqual(stack.convertTime(t, from: nil), before, accuracy: 0.0001)
-                XCTAssertEqual(stack.speed, up ? -1 : 1)
+                XCTAssertEqual(timeline.position(at: t), before, accuracy: 0.0001)
+                XCTAssertEqual(stack.speed, 1)
+                XCTAssertEqual(timeline.returning, up)
                 XCTAssertEqual(card.layer.sublayers?.count, 1)
                 XCTAssertTrue(card.layer.sublayers?.first === stack)
                 XCTAssertEqual(stack.sublayers?.count, parts.count)
@@ -145,12 +147,14 @@ final class MotionTests: XCTestCase {
             let original = card.layer.contents as AnyObject?
             card.show("29", caption: "DAY", scale: 1, animated: true, at: start)
             let stack = try XCTUnwrap(card.layer.sublayers?.first)
+            let timeline = try XCTUnwrap(card.transition)
             let release = start + 0.08
-            let before = stack.convertTime(release, from: nil)
+            let before = timeline.position(at: release)
             card.show("00", scale: 1, animated: true, upward: true, at: release)
             XCTAssertTrue(card.layer.sublayers?.first === stack)
-            XCTAssertEqual(stack.speed, -1)
-            XCTAssertEqual(stack.convertTime(release, from: nil), before, accuracy: 0.0001)
+            XCTAssertEqual(stack.speed, 1)
+            XCTAssertTrue(timeline.returning)
+            XCTAssertEqual(timeline.position(at: release), before, accuracy: 0.0001)
             card.show("00", scale: 1, animated: false)
             XCTAssertFalse(card.layer.contents as AnyObject? === original)
             XCTAssertNil(card.layer.sublayers?.first)
