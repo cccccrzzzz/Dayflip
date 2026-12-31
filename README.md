@@ -95,7 +95,7 @@ open -a Dayflip
   <tr>
     <td align="center">
       <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="米色纸面上写着九点四十一分，下面是巳时朱印"></a>
-      <br><strong>Word · 中文时刻</strong><br>中文报时配十二时辰朱印
+      <br><strong>Word · 中文时刻</strong><br>换字时逐字落墨，最后盖上时辰或星期的朱印
     </td>
     <td align="center">
       <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="时代广场车站标牌风格，大号白字配彩色线路圆标"></a>

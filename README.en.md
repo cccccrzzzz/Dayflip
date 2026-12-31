@@ -97,7 +97,7 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
   <tr>
     <td align="center">
       <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="Chinese time in black ink with a vermilion seal"></a>
-      <br><strong>Word</strong><br>Chinese phrases and a seal for the traditional two-hour period.
+      <br><strong>Word</strong><br>Chinese characters appear in ink, followed by a vermilion seal.
     </td>
     <td align="center">
       <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="Times Square sign with route symbols and a bold arrow"></a>

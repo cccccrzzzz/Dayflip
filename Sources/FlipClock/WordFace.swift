@@ -60,38 +60,96 @@ final class WordFace: DialFace {
     let layer = CALayer()
     private var pages: [Page] = []
 
+    private(set) var transition: CardTimeline?
+    private var completion: Task<Void, Never>?
+
     func update(reading: ClockReading, date: Date?, scale: CGFloat, animated: Bool) {
+        update(reading: reading, date: date, scale: scale, animated: animated,
+               at: CACurrentMediaTime(), frameRate: .default)
+    }
+
+    func update(reading: ClockReading, date: Date?, scale: CGFloat, animated: Bool,
+                at time: CFTimeInterval, frameRate: CAFrameRateRange) {
         let words = date.map { ClockWords(date: $0) } ?? ClockWords(reading: reading)
         let changed = pages.first?.words != words
+        let reversing = changed && pages.last?.words == words
+        let wasPressing = pages.first?.isDate == true && pages.last?.isDate == false
         if changed {
-            if pages.last?.words == words {
+            if reversing {
                 pages.swapAt(0, 1)
             } else {
                 if pages.count == 2 { pages.removeLast().root.removeFromSuperlayer() }
-                let page = Page(words: words)
+                let page = Page(words: words, isDate: date != nil)
                 pages.insert(page, at: 0)
                 layer.addSublayer(page.root)
             }
         }
-        for (index, page) in pages.enumerated() {
+        for page in pages {
             for shape in page.root.sublayers ?? [] where shape.contentsScale != scale {
                 shape.contentsScale = scale
             }
-            if changed || !animated {
-                page.show(index == 0, animated: animated && pages.count == 2)
-            }
+        }
+        guard animated, pages.count == 2 else { finish(); return }
+        guard changed else { return }
+        if reversing, let transition {
+            play(transition, from: transition.position(at: time), returning: !transition.returning, at: time)
+            return
+        }
+
+        // Always build a date gesture in the clock-to-calendar direction.
+        // If the minute ticked while Space was down, replace its clock endpoint.
+        let returning = pages[1].isDate && !pages[0].isDate
+        let resume = returning && wasPressing ? transition?.position(at: time) : nil
+        finish()
+        let start = pages[returning ? 0 : 1]
+        let end = pages[returning ? 1 : 0]
+        let timeline = CardTimeline(on: layer, duration: 0.44, frameRate: frameRate)
+        transition = timeline
+        for page in pages { page.root.opacity = 0 }
+        WordInk.install(on: timeline, from: start, to: end, scale: scale)
+        play(timeline, from: resume ?? (returning ? timeline.duration : 0), returning: returning, at: time)
+    }
+
+    private func play(_ timeline: CardTimeline, from position: CFTimeInterval,
+                      returning: Bool, at time: CFTimeInterval) {
+        completion?.cancel()
+        let deadline = timeline.play(from: position, returning: returning, at: time)
+        completion = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, deadline - CACurrentMediaTime()))) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self?.finish()
+            CATransaction.commit()
         }
     }
 
-    /// A page keeps only its glyph outlines. Reversing Space reuses both
-    /// pages and starts from the visible ink density, even mid-transition.
+    private func finish() {
+        completion?.cancel()
+        completion = nil
+        transition?.stack.removeFromSuperlayer()
+        transition = nil
+        for (i, page) in pages.enumerated() { page.root.opacity = i == 0 ? 1 : 0 }
+    }
+
+    /// Static pages keep the original three shapes. Their glyph outlines
+    /// also serve as the pieces of a temporary, reversible ink transition.
     @MainActor
-    private final class Page {
+    final class Page {
         let root = CALayer()
         let words: ClockWords
+        let isDate: Bool
+        let characters: [CGPath]
+        let title: CGPath
+        let seal: CGPath
 
-        init(words: ClockWords) {
+        func titleLayer() -> CAShapeLayer { Self.shape(title, color: dialColor(0x6A5B4C)) }
+        func sealLayer() -> CAShapeLayer { Self.shape(seal, color: dialColor(0xB93D2C), carved: true) }
+
+        init(words: ClockWords, isDate: Bool) {
             self.words = words
+            self.isDate = isDate
             root.opacity = 0
             root.allowsGroupOpacity = false
             let title = Self.outlines(words.heading, size: 65, tracking: 19, y: 682)
@@ -99,9 +157,12 @@ final class WordFace: DialFace {
             for x in [1000 - gap - 170, 1000 + gap] {
                 title.addRect(CGRect(x: x, y: 681, width: 170, height: 2))
             }
-            add(title, color: dialColor(0x6A5B4C))
-            let phrase = Self.outlines(words.phrase, size: 305, tracking: 9, y: 416, fit: 1720)
-            add(phrase, color: dialColor(0x231F1A))
+            self.title = title
+            var pieces: [CGPath] = []
+            let phrase = Self.outlines(words.phrase, size: 305, tracking: 9, y: 416, fit: 1720) {
+                pieces.append($0)
+            }
+            characters = pieces
 
             let seal = CGMutablePath()
             seal.addRoundedRect(in: CGRect(x: 925, y: 99, width: 150, height: 85),
@@ -110,10 +171,13 @@ final class WordFace: DialFace {
                                 cornerWidth: 2, cornerHeight: 2)
             seal.addRect(CGRect(x: 934, y: 108, width: 132, height: 67))
             seal.addPath(Self.outlines(words.seal, size: 52, tracking: 5, y: 142, bold: true))
-            add(seal, color: dialColor(0xB93D2C), carved: true)
+            self.seal = seal
+            root.addSublayer(titleLayer())
+            root.addSublayer(Self.shape(phrase, color: dialColor(0x231F1A)))
+            root.addSublayer(sealLayer())
         }
 
-        private func add(_ path: CGPath, color: CGColor, carved: Bool = false) {
+        static func shape(_ path: CGPath, color: CGColor, carved: Bool = false) -> CAShapeLayer {
             let shape = CAShapeLayer()
             let bounds = path.boundingBoxOfPath.insetBy(dx: -2, dy: -2)
             shape.bounds = bounds
@@ -121,11 +185,12 @@ final class WordFace: DialFace {
             shape.path = path
             shape.fillColor = color
             shape.fillRule = carved ? .evenOdd : .nonZero
-            root.addSublayer(shape)
+            return shape
         }
 
         private static func outlines(_ text: String, size: CGFloat, tracking: CGFloat,
-                                     y: CGFloat, fit: CGFloat? = nil, bold: Bool = false) -> CGMutablePath {
+                                     y: CGFloat, fit: CGFloat? = nil, bold: Bool = false,
+                                     piece: ((CGPath) -> Void)? = nil) -> CGMutablePath {
             let font = NSFont(name: bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: 1000)
                 ?? NSFont(name: "PingFangSC-Regular", size: 1000) ?? NSFont.systemFont(ofSize: 1000)
             let face = CTFontCreateForString(font, text as CFString, CFRangeMake(0, text.utf16.count))
@@ -145,24 +210,13 @@ final class WordFace: DialFace {
                 if CTFontGetGlyphsForCharacters(face, &character, &glyph, 1),
                    let outline = CTFontCreatePathForGlyph(face, glyph, nil) {
                     let origin = y - baseline * factor - (size - em) * shrink * 0.25
-                    path.addPath(outline, transform: .init(a: factor, b: 0, c: 0, d: factor, tx: x, ty: origin))
+                    var placement = CGAffineTransform(a: factor, b: 0, c: 0, d: factor, tx: x, ty: origin)
+                    path.addPath(outline, transform: placement)
+                    if let piece, let glyphPath = outline.copy(using: &placement) { piece(glyphPath) }
                 }
                 x += (em + tracking) * shrink
             }
             return path
-        }
-
-        func show(_ visible: Bool, animated: Bool) {
-            let from = (root.presentation() ?? root).opacity
-            root.opacity = visible ? 1 : 0
-            root.removeAnimation(forKey: "ink")
-            guard animated, from != root.opacity else { return }
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = from
-            fade.toValue = root.opacity
-            fade.duration = 0.22 * Double(abs(from - root.opacity))
-            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            root.add(fade, forKey: "ink")
         }
     }
 }

@@ -163,6 +163,11 @@ final class ClockView: NSView {
         }
         let resizing = inLiveResize || adjustingZoom
         drawnGeometry = resizing ? nil : geometry
+        // Request the local display's cadence only for the life of a CA animation.
+        let maximum = Float(window?.screen?.maximumFramesPerSecond ?? 0)
+        let rate = maximum > 0
+            ? CAFrameRateRange(minimum: min(60, maximum), maximum: maximum, preferred: maximum)
+            : .default
         if let dial, let canvas = style.canvasSize {
             let frame = layout.left
             let fit = frame.width / canvas.width
@@ -170,7 +175,12 @@ final class ClockView: NSView {
             dial.layer.position = CGPoint(x: frame.midX, y: frame.midY)
             dial.layer.setAffineTransform(CGAffineTransform(scaleX: fit, y: fit))
             if !resizing || dial.layer.sublayers == nil {
-                dial.update(reading: reading, date: preview, scale: scale * fit, animated: animated)
+                if let word = dial as? WordFace {
+                    word.update(reading: reading, date: preview, scale: scale * fit, animated: animated,
+                                at: time, frameRate: rate)
+                } else {
+                    dial.update(reading: reading, date: preview, scale: scale * fit, animated: animated)
+                }
                 if let manualDate, preview == nil {
                     (dial as? NixieFace)?.prepare(month: manualDate.month, day: manualDate.day)
                 }
@@ -184,11 +194,6 @@ final class ClockView: NSView {
             frames.append(CGRect(x: layout.left.maxX, y: layout.left.minY,
                                  width: layout.right.minX - layout.left.maxX, height: layout.left.height))
         }
-        // Request the local display's cadence only for the life of a CA animation.
-        let maximum = Float(window?.screen?.maximumFramesPerSecond ?? 0)
-        let rate = maximum > 0
-            ? CAFrameRateRange(minimum: min(60, maximum), maximum: maximum, preferred: maximum)
-            : .default
         for (card, frame) in zip(cards, frames) {
             card.frameRate = rate
             if card.layer.frame != frame { card.layer.frame = frame }

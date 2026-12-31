@@ -47,6 +47,96 @@ final class WordFaceTests: XCTestCase {
     }
 
     @MainActor
+    func testSpaceReversesTheSameInkAndSealMotionWithoutLeavingMasks() async throws {
+        _ = NSApplication.shared
+        let face = WordFace()
+        face.layer.bounds = CGRect(origin: .zero, size: try XCTUnwrap(ClockStyle.word.canvasSize))
+        let time = reading(9, 41)
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        face.update(reading: time, date: nil, scale: 2, animated: false)
+        let clock = try XCTUnwrap(face.layer.sublayers?.first)
+        let start = CACurrentMediaTime()
+        face.update(reading: time, date: date, scale: 2, animated: true, at: start, frameRate: .default)
+        let timeline = try XCTUnwrap(face.transition)
+        let parts = try XCTUnwrap(timeline.stack.sublayers)
+        let seals = parts.compactMap { $0 as? CAShapeLayer }.filter { $0.fillRule == .evenOdd }
+        XCTAssertEqual(seals.count, 2)
+        for seal in seals {
+            let tracks = (seal.animationKeys() ?? []).compactMap { seal.animation(forKey: $0) as? CAPropertyAnimation }
+            XCTAssertTrue(tracks.contains { $0.keyPath == "transform.scale" })
+        }
+        XCTAssertFalse(timeline.returning)
+        XCTAssertTrue(parts.contains { $0.mask != nil })
+
+        var instant = start + timeline.duration * 0.65
+        for index in 0..<15 {
+            let release = index.isMultiple(of: 2)
+            let before = timeline.position(at: instant)
+            XCTAssertGreaterThan(before, 0)
+            XCTAssertLessThan(before, timeline.duration)
+            face.update(reading: time, date: release ? nil : date, scale: 2, animated: true,
+                        at: instant, frameRate: .default)
+            XCTAssertTrue(face.transition === timeline)
+            XCTAssertEqual(timeline.returning, release)
+            XCTAssertEqual(timeline.position(at: instant), before, accuracy: 0.0001)
+            XCTAssertEqual(timeline.stack.sublayers, parts)
+            instant += timeline.duration * 0.30
+        }
+
+        face.update(reading: time, date: nil, scale: 2, animated: false)
+        XCTAssertNil(face.transition)
+        XCTAssertNil(timeline.stack.superlayer)
+        let pages = try XCTUnwrap(face.layer.sublayers)
+        XCTAssertEqual(pages.count, 2)
+        XCTAssertEqual(pages.filter { $0.opacity == 1 }, [clock])
+        for shape in pages.flatMap({ $0.sublayers ?? [] }) {
+            XCTAssertNil(shape.mask)
+            XCTAssertNil(shape.animationKeys())
+        }
+    }
+
+    @MainActor
+    func testMidnightDateChangeIsNotTreatedAsAReversedSpacePress() async throws {
+        _ = NSApplication.shared
+        let face = WordFace()
+        face.layer.bounds = CGRect(origin: .zero, size: try XCTUnwrap(ClockStyle.word.canvasSize))
+        let midnight = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        let now = CACurrentMediaTime()
+        let previous = midnight.addingTimeInterval(-60)
+        face.update(reading: reading(23, 59), date: previous, scale: 1, animated: false)
+        face.update(reading: reading(0, 0), date: midnight, scale: 1, animated: true,
+                    at: now, frameRate: .default)
+        let change = try XCTUnwrap(face.transition)
+        let release = now + change.duration / 2
+        face.update(reading: reading(0, 0), date: nil, scale: 1, animated: true,
+                    at: release, frameRate: .default)
+        let back = try XCTUnwrap(face.transition)
+        XCTAssertTrue(back.returning)
+        XCTAssertNil(change.stack.superlayer)
+        XCTAssertEqual(back.position(at: release), back.duration, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testMinuteTickOnlyReplacesTheChangedCharacterAndLeavesTheSealStill() async throws {
+        _ = NSApplication.shared
+        let face = WordFace()
+        face.layer.bounds = CGRect(origin: .zero, size: try XCTUnwrap(ClockStyle.word.canvasSize))
+        face.update(reading: reading(9, 41), date: nil, scale: 1, animated: false)
+        face.update(reading: reading(9, 42), date: nil, scale: 1, animated: true,
+                    at: CACurrentMediaTime(), frameRate: .default)
+        let parts = try XCTUnwrap(face.transition?.stack.sublayers)
+        // Only 一 leaves and 二 arrives. The other characters share their positions.
+        XCTAssertEqual(parts.filter { $0.mask != nil }.count, 2)
+        let seals = parts.compactMap { $0 as? CAShapeLayer }.filter { $0.fillRule == .evenOdd }
+        XCTAssertEqual(seals.count, 1)
+        let seal = try XCTUnwrap(seals.first)
+        XCTAssertNil(seal.mask)
+        XCTAssertNil(seal.animationKeys())
+        face.update(reading: reading(9, 42), date: nil, scale: 1, animated: false)
+        XCTAssertNil(face.transition)
+    }
+
+    @MainActor
     func testRapidReversalReusesOutlinesAndLeavesOneVisiblePage() async throws {
         _ = NSApplication.shared
         let face = WordFace()
