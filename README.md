@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/cccccrzzzz/Dayflip/releases/latest">下载最新版</a> ·
   <a href="#安装">Homebrew 安装</a> ·
-  <a href="#十三款表盘">十三款表盘</a> ·
+  <a href="#十一款表盘">十一款表盘</a> ·
   <a href="#快捷键">快捷键</a>
 </p>
 
@@ -47,9 +47,9 @@ open -a Dayflip
 - **悬停在日号上**，查看当月日历。指向任意一天，右上角会显示对应的农历。按住 `⌥` 点按菜单栏日号，可复制当天的日期，例如 `2026-12-29`。
 - **让 Mac 空闲 5 分钟**，所有屏幕会一起显示时钟。移动鼠标、点击、滚动或按键即可退出自动显示。在「空闲后显示」中可以调整等待时间或选择「从不」，也可以用「暂停自动显示 1 小时」临时关闭。
 
-## 十三款表盘
+## 十一款表盘
 
-默认表盘是上方的 [Classic · 经典翻牌](Docs/Screenshots/classic.png)。十三张截图都定在 **09:41**，方便比较字形。点图可放大。手动打开和空闲显示都会沿用上次选中的表盘。
+默认表盘是上方的 [Classic · 经典翻牌](Docs/Screenshots/classic.png)。十一张截图都定在 **09:41**，方便比较字形。点图可放大。手动打开和空闲显示都会沿用上次选中的表盘。
 
 <table>
   <tr>
@@ -84,37 +84,27 @@ open -a Dayflip
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/glass.png"><img src="Docs/Screenshots/glass.png" alt="透明数字折射蓝紫色背景"></a>
-      <br><strong>Glass · 液态玻璃</strong><br>系统玻璃沿数字轮廓折射背景
+      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="黑底绿色等宽数字和下划线光标"></a>
+      <br><strong>Terminal · 绿色终端</strong><br>一行等宽数字，末尾光标轻闪
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/braun.png"><img src="Docs/Screenshots/braun.png" alt="暖白圆表盘，黑色时分针与黄色秒针"></a>
-      <br><strong>Braun · 工业指针</strong><br>黄秒针逐秒步进，按住空格看月日
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="黑底绿色等宽数字和方块光标"></a>
-      <br><strong>Terminal · 绿色终端</strong><br>逐字显现，光标闪烁
-    </td>
-    <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="四支橙红色辉光管和玻璃外壳"></a>
-      <br><strong>Nixie · 辉光管</strong><br>只有变化的灯管重新点亮
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="纯黑背景上的橙红色灯丝数字"></a>
+      <br><strong>Nixie · 辉光管</strong><br>只有变化的灯丝重新亮起
     </td>
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="米色纸面上写着九点四十一分，下面是巳时朱印"></a>
-      <br><strong>Word · 中文时刻</strong><br>中文报时配十二时辰朱印
+      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="米白底上一行宋体字，九点四十一分"></a>
+      <br><strong>Word · 中文时刻</strong><br>只用一句中文报时
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="时代广场车站标牌风格，大号白字配彩色线路圆标"></a>
-      <br><strong>NYC Metro · 纽约地铁</strong><br>纽约地铁标牌风格，显示 Mac 本地时间
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="白色粗体数字，红黄线路圆标组成冒号"></a>
+      <br><strong>NYC Metro · 纽约地铁</strong><br>两枚线路圆标组成冒号，12 小时制下标出 AM 或 PM
     </td>
   </tr>
 </table>
 
-Glass 在 macOS 26 及以上使用系统 Liquid Glass，旧系统显示半透明矢量数字。开启「减少透明度」后，数字接近不透明。开启「减弱动态效果」后，Braun 隐藏秒针，Terminal 光标保持常亮。
+开启「减弱动态效果」后，Terminal 的光标保持常亮。
 
 ## 快捷键
 

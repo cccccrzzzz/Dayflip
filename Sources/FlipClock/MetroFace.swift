@@ -1,74 +1,72 @@
 import AppKit
 
-/// A station sign with local clock time. The route bullets are part of
-/// the fixed sign, independent of the changing time and date.
+/// Route colors do double duty as the separator. In 12-hour mode the
+/// two route bullets carry A/M or P/M without adding another line.
 @MainActor
 final class MetroFace: DialFace {
     let layer = CALayer()
+    private let font = NSFont(name: "HelveticaNeue-Bold", size: 400) ?? .systemFont(ofSize: 400, weight: .bold)
     private let white = dialColor(0xFAFAF8)
-    private let bold = NSFont(name: "HelveticaNeue-Bold", size: 400) ?? .systemFont(ofSize: 400, weight: .bold)
-    private let figures = CAShapeLayer()
-    private let period = CAShapeLayer()
-    private var previous = ""
+    private let bullets = [CALayer(), CALayer()]
+    private let slash = CAShapeLayer()
+    private var digits = [CAShapeLayer]()
+    private var previous = [Character]()
 
     private func install() {
-        let ink = CGMutablePath()
-        ink.addRect(CGRect(x: 50, y: 884, width: 1900, height: 24))
-        // Straight-sided diagonal wayfinding arrow.
-        ink.move(to: CGPoint(x: 1552, y: 780))
-        for (x, y) in [(1948, 780), (1948, 384), (1854, 384), (1854, 619),
-                       (1572, 337), (1506, 403), (1788, 685), (1552, 685)] {
-            ink.addLine(to: CGPoint(x: x, y: y))
+        for x: CGFloat in [305, 695, 1305, 1695] {
+            let digit = CAShapeLayer()
+            digit.frame = CGRect(x: x - 195, y: 120, width: 390, height: 560)
+            digit.fillColor = white
+            layer.addSublayer(digit)
+            digits.append(digit)
         }
-        ink.closeSubpath()
-        ink.addPath(DialType.path("Times Sq–42 St", font: bold, tracking: -8,
-                                  in: CGRect(x: 50, y: 42, width: 784, height: 136), leftAligned: true))
-        DialType.add(ink, color: white, to: layer)
-
-        let bullets: [(String, UInt32)] = [
-            ("1", 0xEE352E), ("2", 0xEE352E), ("3", 0xEE352E), ("7", 0xB933AD),
-            ("N", 0xFCCC0A), ("Q", 0xFCCC0A), ("R", 0xFCCC0A), ("W", 0xFCCC0A), ("S", 0x808183)
-        ]
-        for (index, route) in bullets.enumerated() {
-            let roundel = CGRect(x: 872 + 121 * index, y: 55, width: 110, height: 110)
-            let bullet = CALayer()
-            bullet.frame = roundel
-            bullet.cornerRadius = 55
-            bullet.backgroundColor = dialColor(route.1)
+        for (index, bullet) in bullets.enumerated() {
+            bullet.frame = CGRect(x: 928, y: index == 0 ? 460 : 196, width: 144, height: 144)
+            bullet.cornerRadius = 72
+            bullet.backgroundColor = dialColor(index == 0 ? 0xEE352E : 0xFCCC0A)
             layer.addSublayer(bullet)
-            let letter = DialType.path(route.0, font: bold, in: bullet.bounds.insetBy(dx: 13, dy: 23))
-            DialType.add(letter, color: route.1 == 0xFCCC0A ? dialColor(0x090909) : white, to: bullet)
+            let letter = CAShapeLayer()
+            letter.frame = bullet.bounds
+            letter.fillColor = index == 0 ? white : dialColor(0x090909)
+            bullet.addSublayer(letter)
         }
-        for face in [figures, period] {
-            face.frame = layer.bounds
-            face.fillColor = white
-            layer.addSublayer(face)
-        }
+        slash.frame = CGRect(x: 913, y: 164, width: 174, height: 472)
+        slash.fillColor = white
+        slash.path = DialType.path("/", font: font, in: slash.bounds)
+        layer.addSublayer(slash)
     }
 
-    func update(reading: ClockReading, date: Date?, now: Date, scale: CGFloat, animated: Bool) {
-        if figures.superlayer == nil { install() }
+    func update(reading: ClockReading, date: Date?, scale: CGFloat, animated: Bool) {
+        if digits.isEmpty { install() }
         let parts = date.map { StatusDate.monthDay(for: $0) }
-        let text = parts.map { "\($0.month)/\($0.day)" } ?? "\(reading.hours):\(reading.minutes)"
-        let marker = date == nil ? reading.period : nil
-        for face in [figures, period] { face.contentsScale = scale }
-        if !animated { figures.removeAnimation(forKey: "arrive") }
-        let key = text + (marker ?? "")
-        guard key != previous else { return }
-        previous = key
-        let box = CGRect(x: 48, y: 235, width: marker == nil ? 1360 : 1140, height: 560)
-        figures.path = DialType.path(text, font: bold, tracking: 0, in: box, leftAligned: true)
-        period.path = marker.map {
-            DialType.path($0, font: bold, tracking: -9, in: CGRect(x: 1242, y: 300, width: 174, height: 92))
+        let hours = reading.hours.count == 1 ? "0" + reading.hours : reading.hours
+        let text = Array((parts?.month ?? hours) + (parts?.day ?? reading.minutes))
+        let period = date == nil ? reading.period.map(Array.init) : nil
+        slash.isHidden = date == nil
+        slash.contentsScale = scale
+        for (index, bullet) in bullets.enumerated() {
+            bullet.isHidden = date != nil
+            let label = bullet.sublayers?.first as? CAShapeLayer
+            label?.contentsScale = scale
+            label?.path = period.map {
+                DialType.path(String($0[index]), font: font, in: bullet.bounds.insetBy(dx: 24, dy: 32))
+            }
         }
-        if animated {
-            let arrive = CASpringAnimation(keyPath: "position.x")
-            arrive.fromValue = (figures.presentation()?.position.x ?? figures.position.x) + (date == nil ? 54 : -54)
-            arrive.toValue = figures.position.x
-            arrive.stiffness = 410
-            arrive.damping = 38
-            arrive.duration = 0.34
-            figures.add(arrive, forKey: "arrive")
+        for (index, digit) in digits.enumerated() {
+            digit.contentsScale = scale
+            if !animated { digit.removeAnimation(forKey: "arrive") }
+            guard previous.isEmpty || previous[index] != text[index] else { continue }
+            digit.path = DialType.path(String(text[index]), font: font, in: digit.bounds.insetBy(dx: 16, dy: 42))
+            if animated && !previous.isEmpty {
+                let arrive = CABasicAnimation(keyPath: "position.y")
+                arrive.isAdditive = true
+                arrive.fromValue = date == nil ? 24 : -24
+                arrive.toValue = 0
+                arrive.duration = 0.16
+                arrive.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                digit.add(arrive, forKey: "arrive")
+            }
         }
+        previous = text
     }
 }

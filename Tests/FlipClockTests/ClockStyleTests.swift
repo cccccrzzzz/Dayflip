@@ -8,7 +8,10 @@ final class ClockStyleTests: XCTestCase {
         XCTAssertEqual(ClockStyle(preference: "unknown"), .classic)
         XCTAssertEqual(ClockStyle.classic.neighbor(previous: true), .metro)
         XCTAssertEqual(ClockStyle.studio.neighbor(previous: false), .pixel)
-        XCTAssertEqual(ClockStyle.pixel.neighbor(previous: false), .glass)
+        XCTAssertEqual(ClockStyle.pixel.neighbor(previous: false), .terminal)
+        for retired in ["glass", "braun"] {
+            XCTAssertEqual(ClockStyle(preference: retired), .classic)
+        }
         XCTAssertEqual(ClockStyle.metro.neighbor(previous: false), .classic)
         for style in ClockStyle.allCases {
             XCTAssertEqual(ClockStyle(preference: style.rawValue), style)
@@ -46,7 +49,6 @@ final class ClockStyleTests: XCTestCase {
         ))
         let time = ClockReading(date: date, use24Hour: true)
         let am = ClockReading(date: date, use24Hour: false)
-        clock.currentDate = { date.addingTimeInterval(26) }
         for style in ClockStyle.allCases {
             clock.style = style
             clock.display(time, animate: false)
@@ -63,7 +65,7 @@ final class ClockStyleTests: XCTestCase {
                 XCTAssertEqual(image.bitsPerPixel, 8)
                 if style == .matrix { XCTAssertEqual(image.colorSpace?.model, .indexed) }
             }
-            XCTAssertEqual(roots.count, style.tileCount + (style == .mono || style == .glass ? 1 : 0))
+            XCTAssertEqual(roots.count, style.tileCount + (style == .mono ? 1 : 0))
             XCTAssertEqual(clock.accessibilityValue() as? String, time.accessibilityText)
             try savePreview(layer, as: "style-\(style.rawValue)")
             clock.display(am, animate: false)

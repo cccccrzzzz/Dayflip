@@ -36,7 +36,7 @@ enum CardArtwork {
             StudioArtwork.draw(context, text: text, period: period, caption: caption)
         case .pixel:
             return PixelArtwork.image(PixelArtwork.pixels(text: text, period: period, caption: caption))
-        case .glass, .braun, .terminal, .nixie, .word, .metro:
+        case .terminal, .nixie, .word, .metro:
             return nil
         }
         guard let image = context.makeImage() else { return nil }

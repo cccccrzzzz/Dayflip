@@ -51,7 +51,6 @@ final class ClockView: NSView {
 
     private var cards: [FlipCard] = []
     private var dial: (any DialFace)?
-    var currentDate: () -> Date = Date.init
     private typealias MonthDay = (month: String, day: String)
     private var manualDate: MonthDay?
     private var drawnGeometry: Geometry?
@@ -121,14 +120,6 @@ final class ClockView: NSView {
         needsLayout = true
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let glass = dial as? GlassFace {
-            glass.attach(to: self)
-            render(animated: false)
-        }
-    }
-
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         needsLayout = true
@@ -178,10 +169,8 @@ final class ClockView: NSView {
             dial.layer.bounds = CGRect(origin: .zero, size: canvas)
             dial.layer.position = CGPoint(x: frame.midX, y: frame.midY)
             dial.layer.setAffineTransform(CGAffineTransform(scaleX: fit, y: fit))
-            (dial as? GlassFace)?.layout(frame: frame, bounds: bounds)
             if !resizing || dial.layer.sublayers == nil {
-                dial.update(reading: reading, date: preview, now: currentDate(),
-                            scale: scale * fit, animated: animated)
+                dial.update(reading: reading, date: preview, scale: scale * fit, animated: animated)
                 if let manualDate, preview == nil {
                     (dial as? NixieFace)?.prepare(month: manualDate.month, day: manualDate.day)
                 }
@@ -241,14 +230,12 @@ final class ClockView: NSView {
         defer { CATransaction.commit() }
         cards.forEach { $0.clearSpare(); $0.layer.removeFromSuperlayer() }
         cards.removeAll()
-        (dial as? GlassFace)?.detach()
         dial?.layer.removeFromSuperlayer()
         nightShade.removeFromSuperlayer()
         layer?.backgroundColor = style.backdrop
         dial = style.makeDial()
         if let dial {
             layer?.addSublayer(dial.layer)
-            (dial as? GlassFace)?.attach(to: self)
             return
         }
         let count = style.tileCount + (style == .mono ? 1 : 0)

@@ -37,39 +37,6 @@ final class DialFaceTests: XCTestCase {
         }
     }
 
-    func testGlassDoesNotInterceptEventsOrLeaveHostingViewBehind() async throws {
-        _ = NSApplication.shared
-        let clock = ClockView(frame: CGRect(x: 0, y: 0, width: 1000, height: 640))
-        clock.style = .glass
-        let time = ClockReading(date: Date(), use24Hour: true)
-        clock.display(time, animate: false)
-        let fallback = try XCTUnwrap(clock.layer?.sublayers?.last?.sublayers?.first as? CAShapeLayer)
-        XCTAssertNotNil(fallback.path)
-        let window = NSPanel(contentRect: clock.bounds, styleMask: [.borderless, .nonactivatingPanel],
-                             backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.contentView = clock
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) {
-            let host = try XCTUnwrap(clock.subviews.first)
-            XCTAssertEqual(clock.subviews.count, 1)
-            for zoom in [-10, -3, 0, 4] {
-                clock.applyZoom(zoom, dragging: false)
-                let material = try XCTUnwrap(host.layer)
-                let face = try XCTUnwrap(fallback.superlayer)
-                XCTAssertEqual(material.frame.minX, face.frame.minX, accuracy: 1)
-                XCTAssertEqual(material.frame.width, face.frame.width, accuracy: 1)
-                XCTAssertLessThanOrEqual(host.bounds.width * window.backingScaleFactor, 761)
-                XCTAssertTrue(clock.hitTest(CGPoint(x: 350, y: 303)) === clock)
-            }
-        }
-        #endif
-        clock.style = .terminal
-        XCTAssertTrue(clock.subviews.isEmpty)
-        XCTAssertEqual(clock.layer?.sublayers?.count, 1)
-    }
-
     func testTerminalBlinkAndUnchangedDigits() async throws {
         _ = NSApplication.shared
         let face = TerminalFace()
@@ -77,35 +44,43 @@ final class DialFaceTests: XCTestCase {
         let date = Date(timeIntervalSinceReferenceDate: 3600)
         func update(_ instant: Date) {
             face.update(reading: ClockReading(date: instant, use24Hour: true), date: nil,
-                        now: instant, scale: 1, animated: true)
+                        scale: 1, animated: true)
         }
         update(date)
         let parts = try XCTUnwrap(face.layer.sublayers)
         let cursor = try XCTUnwrap(parts.last)
         XCTAssertEqual(cursor.animation(forKey: "blink") != nil,
                        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        let cells = parts.compactMap { $0 as? CAShapeLayer }.filter { $0.frame.width == 322 }
+        XCTAssertLessThan(cursor.bounds.height, cursor.bounds.width / 4)
+        let cells = parts.prefix(5).compactMap { $0 as? CAShapeLayer }
         XCTAssertEqual(cells.count, 5)
         let paths = cells.map(\.path)
         update(date.addingTimeInterval(60))
         XCTAssertEqual(cells.indices.filter { cells[$0].path != paths[$0] }, [4])
     }
 
-    func testSpaceAdvancesAndStationSignStaysPut() async throws {
+    func testMetroOnlyMovesChangedDigitsAndReusesSeparator() async throws {
         _ = NSApplication.shared
-        let font = NSFont.monospacedSystemFont(ofSize: 50, weight: .regular)
-        let words = CardArtwork.outlines("A B", font: font, tracking: 0)
-        let adjacent = CardArtwork.outlines("AB", font: font, tracking: 0)
-        XCTAssertGreaterThan(words.boundingBoxOfPath.width, adjacent.boundingBoxOfPath.width)
         let face = MetroFace()
         face.layer.bounds = CGRect(origin: .zero, size: try XCTUnwrap(ClockStyle.metro.canvasSize))
-        let now = Date()
+        let now = try XCTUnwrap(Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: 2026, month: 12, day: 29, hour: 9, minute: 41)
+        ))
         let reading = ClockReading(date: now, use24Hour: true)
-        face.update(reading: reading, date: nil, now: now, scale: 2, animated: false)
+        face.update(reading: reading, date: nil, scale: 2, animated: false)
         let sign = try XCTUnwrap(face.layer.sublayers)
-        face.update(reading: reading, date: now, now: now, scale: 2, animated: true)
-        XCTAssertEqual(face.layer.sublayers, sign)
+        let bullets = sign.filter { $0.cornerRadius > 0 }
+        XCTAssertEqual(bullets.count, 2)
+        XCTAssertTrue(bullets.allSatisfy { !$0.isHidden })
+        let next = ClockReading(date: now.addingTimeInterval(60), use24Hour: false)
+        face.update(reading: next, date: nil, scale: 2, animated: true)
         XCTAssertEqual(sign.filter { $0.animation(forKey: "arrive") != nil }.count, 1)
+        XCTAssertTrue(bullets.allSatisfy { ($0.sublayers?.first as? CAShapeLayer)?.path != nil })
+        face.update(reading: next, date: now, scale: 2, animated: true)
+        XCTAssertTrue(bullets.allSatisfy { $0.isHidden })
+        XCTAssertEqual(face.layer.sublayers, sign)
         XCTAssertTrue(sign.allSatisfy { face.layer.bounds.contains($0.frame) })
+        face.update(reading: reading, date: nil, scale: 2, animated: false)
+        XCTAssertTrue(bullets.allSatisfy { ($0.sublayers?.first as? CAShapeLayer)?.path == nil })
     }
 }

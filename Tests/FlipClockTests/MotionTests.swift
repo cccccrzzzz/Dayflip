@@ -76,7 +76,7 @@ final class MotionTests: XCTestCase {
                 XCTAssertEqual(frames.values?.count, PixelScatter.frameCount)
                 XCTAssertEqual(parts[0].magnificationFilter, .nearest)
                 animation = frames
-            case .glass, .braun, .terminal, .nixie, .word, .metro:
+            case .terminal, .nixie, .word, .metro:
                 XCTFail("Composed dials must not install a card timeline")
                 continue
             }

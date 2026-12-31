@@ -3,7 +3,7 @@ import Foundation
 /// Stable values in UserDefaults. No view or artwork is loaded by the menu.
 enum ClockStyle: String, CaseIterable, Sendable {
     case classic, ghost, departures, mono, matrix, studio, pixel
-    case glass, braun, terminal, nixie, word, metro
+    case terminal, nixie, word, metro
 
     enum Motion {
         case flip, dissolve, slide, scan, scatter
@@ -27,7 +27,7 @@ enum ClockStyle: String, CaseIterable, Sendable {
         case .mono: .slide
         case .matrix: .scan
         case .pixel: .scatter
-        case .glass, .braun, .terminal, .nixie, .word, .metro: nil
+        case .terminal, .nixie, .word, .metro: nil
         }
     }
 
@@ -44,8 +44,6 @@ enum ClockStyle: String, CaseIterable, Sendable {
         case .matrix: "Matrix · 琥珀点阵"
         case .studio: "Studio · 机械桌钟"
         case .pixel: "Pixel · 像素街机"
-        case .glass: "Glass · 液态玻璃"
-        case .braun: "Braun · 工业指针"
         case .terminal: "Terminal · 绿色终端"
         case .nixie: "Nixie · 辉光管"
         case .word: "Word · 中文时刻"
@@ -55,12 +53,10 @@ enum ClockStyle: String, CaseIterable, Sendable {
 
     var canvasSize: CGSize? {
         switch self {
-        case .glass: CGSize(width: 2000, height: 720)
-        case .braun: CGSize(width: 1000, height: 1000)
         case .terminal: CGSize(width: 2000, height: 760)
         case .nixie: CGSize(width: 2000, height: 800)
         case .word: CGSize(width: 2000, height: 840)
-        case .metro: CGSize(width: 2000, height: 940)
+        case .metro: CGSize(width: 2000, height: 800)
         default: nil
         }
     }

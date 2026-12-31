@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/cccccrzzzz/Dayflip/releases/latest">Download the latest release</a> ·
   <a href="#installation">Homebrew</a> ·
-  <a href="#thirteen-clock-faces">Thirteen clock faces</a> ·
+  <a href="#eleven-clock-faces">Eleven clock faces</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a>
 </p>
 
@@ -49,9 +49,9 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
 - **Hover over the day number** to see this month’s calendar. Point to any date to see its Chinese lunar date in the upper-right corner. Option-click the menu bar icon to copy today’s date in `YYYY-MM-DD` format.
 - **Leave your Mac idle for five minutes** and the clock appears on all displays. Move the pointer, click, scroll, or press a key to dismiss it. Use **空闲后显示** (Show When Idle) to change the delay or choose **从不** (Never). For a temporary break, choose **暂停自动显示 1 小时** (Pause for One Hour).
 
-## Thirteen clock faces
+## Eleven clock faces
 
-[Classic](Docs/Screenshots/classic.png), shown above, is the default. All thirteen previews show **09:41** so you can compare the digits. Click any image to see it at full size. Dayflip remembers your last choice for both manual and idle display.
+[Classic](Docs/Screenshots/classic.png), shown above, is the default. All eleven previews show **09:41** so you can compare the digits. Click any image to see it at full size. Dayflip remembers your last choice for both manual and idle display.
 
 <table>
   <tr>
@@ -86,37 +86,27 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/glass.png"><img src="Docs/Screenshots/glass.png" alt="Translucent numerals on blue and violet waves"></a>
-      <br><strong>Glass</strong><br>Liquid Glass refracts the background through the digits
+      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="Green monospaced digits and a slim blinking underscore"></a>
+      <br><strong>Terminal</strong><br>A single green line with a blinking cursor.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/braun.png"><img src="Docs/Screenshots/braun.png" alt="Ivory dial with black hands and a yellow second hand"></a>
-      <br><strong>Braun</strong><br>A ticking yellow second hand and a date dial on Space
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="Green monospaced digits and a block cursor on black"></a>
-      <br><strong>Terminal</strong><br>Digits type in beside a blinking cursor
-    </td>
-    <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Four orange wire digits in glass tubes"></a>
-      <br><strong>Nixie</strong><br>Only the tubes that change light up again
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Four glowing orange wire digits on black"></a>
+      <br><strong>Nixie</strong><br>Only the digits that change glow brighter.
     </td>
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="Chinese time in black ink with a vermilion seal"></a>
-      <br><strong>Word</strong><br>Chinese phrases and a seal for the traditional two-hour period
+      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="A single line of Chinese characters on warm ivory"></a>
+      <br><strong>Word</strong><br>The time is written out in Chinese.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="Times Square sign with route symbols and a bold arrow"></a>
-      <br><strong>NYC Metro</strong><br>A subway sign showing your Mac’s local time
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="White digits with a red and yellow colon"></a>
+      <br><strong>NYC Metro</strong><br>Two route markers form the colon and show AM or PM in 12-hour mode.
     </td>
   </tr>
 </table>
 
-Glass uses native Liquid Glass on macOS 26 and later. Earlier releases use translucent vector numerals. With Reduce Transparency enabled, the digits are nearly opaque. Reduce Motion disables the ticking second hand and blinking cursor.
+With Reduce Motion enabled, Terminal displays a steady cursor.
 
 ## Keyboard shortcuts
 
