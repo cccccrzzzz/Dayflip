@@ -27,7 +27,7 @@ final class NixieFaceTests: XCTestCase {
         }
     }
 
-    func testDisplaysShareWireImagesAndOnlyChangedDigitsLightUp() async throws {
+    func testTubesShareGlassAndOnlyChangedCathodesReignite() async throws {
         _ = NSApplication.shared
         let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(
             from: DateComponents(year: 2026, month: 12, day: 29, hour: 9, minute: 41)
@@ -45,24 +45,25 @@ final class NixieFaceTests: XCTestCase {
         }
         show(face)
         show(other)
-        let parts = try XCTUnwrap(face.layer.sublayers)
-        let otherParts = try XCTUnwrap(other.layer.sublayers)
-        XCTAssertEqual(parts.count, 5)
-        XCTAssertTrue(parts.allSatisfy { $0.sublayers == nil && $0.contents != nil })
-        XCTAssertTrue(zip(parts, otherParts).allSatisfy { $0.contents as AnyObject? === $1.contents as AnyObject? })
-        let digits = parts.prefix(4)
+        let tubes = try XCTUnwrap(face.layer.sublayers)
+        let glass = try XCTUnwrap(tubes.first?.contents as AnyObject?)
+        XCTAssertTrue(tubes.prefix(4).allSatisfy { $0.contents as AnyObject? === glass })
+        XCTAssertTrue(other.layer.sublayers?.first?.contents as AnyObject? === glass)
+        let digits = tubes.compactMap { $0.sublayers?.first }
+        XCTAssertEqual(digits.count, 4)
         let initial = try digits.map { try XCTUnwrap($0.contents as AnyObject?) }
-        let colon = try XCTUnwrap(parts.last?.contents as AnyObject?)
+        let colon = try XCTUnwrap(tubes.last?.contents as AnyObject?)
 
         show(face, minute: 1)
         XCTAssertEqual(digits.indices.filter { digits[$0].contents as AnyObject? !== initial[$0] }, [3])
         XCTAssertEqual(digits.indices.filter { digits[$0].animation(forKey: "strike") != nil }, [3])
-        let strike = try XCTUnwrap(digits[3].animation(forKey: "strike") as? CABasicAnimation)
-        XCTAssertEqual(strike.toValue as? Double, 1)
+        let strike = try XCTUnwrap(digits[3].animation(forKey: "strike") as? CAKeyframeAnimation)
+        XCTAssertEqual(strike.duration, 0.18)
+        XCTAssertEqual((strike.values as? [NSNumber])?.map(\.doubleValue), [1, 0.28, 1, 0.84, 1])
         show(face, preview: true)
-        XCTAssertFalse(parts.last?.contents as AnyObject? === colon)
+        XCTAssertFalse(tubes.last?.contents as AnyObject? === colon)
         show(face)
-        XCTAssertTrue(parts.last?.contents as AnyObject? === colon)
+        XCTAssertTrue(tubes.last?.contents as AnyObject? === colon)
         XCTAssertTrue(zip(initial, digits).allSatisfy { $0 === $1.contents as AnyObject? })
     }
 }

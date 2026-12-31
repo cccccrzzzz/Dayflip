@@ -86,22 +86,22 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="Green monospaced digits and a slim blinking underscore"></a>
-      <br><strong>Terminal</strong><br>A single green line with a blinking cursor.
+      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="Green monospaced digits and a block cursor on black"></a>
+      <br><strong>Terminal</strong><br>Digits type in beside a blinking cursor.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Four glowing orange wire digits on black"></a>
-      <br><strong>Nixie</strong><br>Only the digits that change glow brighter.
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Four orange wire digits in glass tubes"></a>
+      <br><strong>Nixie</strong><br>Only the tubes that change light up again.
     </td>
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="A single line of Chinese characters on warm ivory"></a>
-      <br><strong>Word</strong><br>The time is written out in Chinese.
+      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="Chinese time in black ink with a vermilion seal"></a>
+      <br><strong>Word</strong><br>Chinese phrases and a seal for the traditional two-hour period.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="White digits with a red and yellow colon"></a>
-      <br><strong>NYC Metro</strong><br>Two route markers form the colon and show AM or PM in 12-hour mode.
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="Times Square sign with route symbols and a bold arrow"></a>
+      <br><strong>NYC Metro</strong><br>A subway sign showing your Mac’s local time.
     </td>
   </tr>
 </table>

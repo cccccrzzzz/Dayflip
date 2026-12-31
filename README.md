@@ -84,22 +84,22 @@ open -a Dayflip
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="黑底绿色等宽数字和下划线光标"></a>
-      <br><strong>Terminal · 绿色终端</strong><br>一行等宽数字，末尾光标轻闪
+      <a href="Docs/Screenshots/terminal.png"><img src="Docs/Screenshots/terminal.png" alt="黑底绿色等宽数字和方块光标"></a>
+      <br><strong>Terminal · 绿色终端</strong><br>逐字显现，光标闪烁
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="纯黑背景上的橙红色灯丝数字"></a>
-      <br><strong>Nixie · 辉光管</strong><br>只有变化的灯丝重新亮起
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="四支橙红色辉光管和玻璃外壳"></a>
+      <br><strong>Nixie · 辉光管</strong><br>只有变化的灯管重新点亮
     </td>
   </tr>
   <tr>
     <td align="center">
-      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="米白底上一行宋体字，九点四十一分"></a>
-      <br><strong>Word · 中文时刻</strong><br>只用一句中文报时
+      <a href="Docs/Screenshots/word.png"><img src="Docs/Screenshots/word.png" alt="米色纸面上写着九点四十一分，下面是巳时朱印"></a>
+      <br><strong>Word · 中文时刻</strong><br>中文报时配十二时辰朱印
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="白色粗体数字，红黄线路圆标组成冒号"></a>
-      <br><strong>NYC Metro · 纽约地铁</strong><br>两枚线路圆标组成冒号，12 小时制下标出 AM 或 PM
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="时代广场车站标牌风格，大号白字配彩色线路圆标"></a>
+      <br><strong>NYC Metro · 纽约地铁</strong><br>纽约地铁标牌风格，显示 Mac 本地时间
     </td>
   </tr>
 </table>

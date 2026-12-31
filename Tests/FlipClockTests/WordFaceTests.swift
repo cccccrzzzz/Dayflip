@@ -20,21 +20,30 @@ final class WordFaceTests: XCTestCase {
         }
     }
 
-    func testOnlyTwelveHourTimeNeedsAPeriod() {
-        for (hour, phrase) in [
-            (23, "深夜十一点整"), (0, "午夜十二点整"), (1, "凌晨一点整"),
-            (12, "中午十二点整"), (14, "下午两点整"), (22, "晚上十点整")
+    func testTwelveHourPeriodsAndTraditionalDoubleHourBoundary() {
+        for (hour, heading, phrase, seal) in [
+            (23, "深夜", "十一点整", "子时"), (0, "午夜", "十二点整", "子时"),
+            (1, "凌晨", "一点整", "丑时"), (12, "中午", "十二点整", "午时"),
+            (14, "下午", "两点整", "未时"), (22, "晚上", "十点整", "亥时")
         ] {
-            XCTAssertEqual(ClockWords(reading: reading(hour, 0, use24Hour: false)).phrase, phrase)
+            let words = ClockWords(reading: reading(hour, 0, use24Hour: false))
+            XCTAssertEqual(words.heading, heading)
+            XCTAssertEqual(words.phrase, phrase)
+            XCTAssertEqual(words.seal, seal)
+            XCTAssertEqual(ClockWords(reading: reading(hour, 0)).seal, seal)
         }
-        XCTAssertEqual(ClockWords(reading: reading(14, 0)).phrase, "十四点整")
     }
 
-    func testDateUsesLocalMonthAndDay() throws {
+    func testDateUsesLocalDayForAllThreeLines() throws {
         let midnight = Date(timeIntervalSinceReferenceDate: 0)
-        let west = try XCTUnwrap(TimeZone(secondsFromGMT: -3600))
-        XCTAssertEqual(ClockWords(date: midnight, timeZone: .gmt).phrase, "一月一日")
-        XCTAssertEqual(ClockWords(date: midnight, timeZone: west).phrase, "十二月三十一日")
+        let east = ClockWords(date: midnight, timeZone: .gmt)
+        XCTAssertEqual(east.heading, "二〇〇一年")
+        XCTAssertEqual(east.phrase, "一月一日")
+        XCTAssertEqual(east.seal, "周一")
+        let west = ClockWords(date: midnight, timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: -3600)))
+        XCTAssertEqual(west.heading, "二〇〇〇年")
+        XCTAssertEqual(west.phrase, "十二月三十一日")
+        XCTAssertEqual(west.seal, "周日")
     }
 
     @MainActor
@@ -56,12 +65,13 @@ final class WordFaceTests: XCTestCase {
         XCTAssertEqual(pages.filter { $0.opacity == 1 }, [initial])
         for page in pages {
             XCTAssertNil(page.animationKeys())
-            XCTAssertNotNil((page as? CAShapeLayer)?.path)
-            XCTAssertTrue(face.layer.bounds.contains(page.frame))
-            XCTAssertEqual(page.frame.midX, face.layer.bounds.midX, accuracy: 0.1)
-            XCTAssertEqual(page.frame.midY, face.layer.bounds.midY, accuracy: 0.1)
-            XCTAssertFalse(page.frame.isEmpty)
-            XCTAssertEqual(page.contentsScale, 2)
+            let shapes = try XCTUnwrap(page.sublayers)
+            XCTAssertEqual(shapes.count, 3)
+            for shape in shapes {
+                XCTAssertTrue(face.layer.bounds.contains(shape.frame))
+                XCTAssertFalse(shape.frame.isEmpty)
+                XCTAssertEqual(shape.contentsScale, 2)
+            }
         }
     }
 }

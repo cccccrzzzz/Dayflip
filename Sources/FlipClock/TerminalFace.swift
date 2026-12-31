@@ -1,29 +1,38 @@
 import AppKit
 
-/// One line of fixed-pitch digits. Core Animation blinks the small caret.
+/// A shell prompt and a fixed-pitch output row. Only a changed glyph gets
+/// a new outline. The block cursor blinks in the compositor.
 @MainActor
 final class TerminalFace: DialFace {
     let layer = CALayer()
-    private let phosphor = dialColor(0x70EF9E)
+    private let phosphor = dialColor(0x59FF91)
+    private let command = CAShapeLayer()
     private let period = CAShapeLayer()
     private let cursor = CALayer()
     private var cells = [CAShapeLayer]()
     private var previous = [Character]()
-    private let font = NSFont.monospacedSystemFont(ofSize: 545, weight: .regular)
+    private let font = NSFont.monospacedSystemFont(ofSize: 534, weight: .medium)
     private let small = NSFont.monospacedSystemFont(ofSize: 54, weight: .medium)
 
     private func install() {
+        let prompt = CardArtwork.outlines("~ %", font: small, tracking: 0)
+        var offset = CGAffineTransform(translationX: 70, y: 620)
+        DialType.add(prompt.copy(using: &offset)!, color: phosphor, to: layer)
+        command.frame = layer.bounds
+        command.fillColor = dialColor(0x55BD79)
+        layer.addSublayer(command)
+
         for index in 0..<5 {
             let cell = CAShapeLayer()
-            cell.frame = CGRect(x: 76 + CGFloat(index) * 322, y: 100, width: 322, height: 560)
+            cell.frame = CGRect(x: 38 + CGFloat(index) * 322, y: 56, width: 322, height: 470)
             cell.fillColor = phosphor
             layer.addSublayer(cell)
             cells.append(cell)
         }
-        period.frame = CGRect(x: 1710, y: 250, width: 184, height: 78)
+        period.frame = layer.bounds
         period.fillColor = phosphor
         layer.addSublayer(period)
-        cursor.frame = CGRect(x: 1710, y: 183, width: 184, height: 29)
+        cursor.frame = CGRect(x: 1702, y: 96, width: 222, height: 385)
         cursor.backgroundColor = phosphor
         layer.addSublayer(cursor)
     }
@@ -33,24 +42,26 @@ final class TerminalFace: DialFace {
         let parts = date.map { StatusDate.monthDay(for: $0) }
         let marker = parts == nil ? reading.period : nil
         let text = parts.map { "\($0.month)/\($0.day)" } ?? "\(reading.hours):\(reading.minutes)"
-        let glyphs = Array(text.count == 4 ? "0" + text : text)
-        period.contentsScale = scale
-        period.path = marker.map { DialType.path($0, font: small, in: period.bounds) }
+        let glyphs = Array(text.count == 4 ? " " + text : text)
+        let format = parts != nil ? "%m/%d" : marker == nil ? "%H:%M" : "\"%l:%M %p\""
+        var offset = CGAffineTransform(translationX: 202, y: 620)
+        command.path = CardArtwork.outlines("date +\(format)", font: small, tracking: 0).copy(using: &offset)
+        period.path = marker.map {
+            DialType.path($0, font: small, in: CGRect(x: 1710, y: 545, width: 195, height: 85))
+        }
         for (index, glyph) in glyphs.enumerated() {
             let cell = cells[index]
             cell.contentsScale = scale
             if !animated { cell.removeAnimation(forKey: "type") }
             guard previous.isEmpty || previous[index] != glyph else { continue }
             let path = CardArtwork.outlines(String(glyph), font: font, tracking: 0)
-            let ink = path.boundingBoxOfPath
-            var shift = CGAffineTransform(translationX: cell.bounds.midX - ink.midX,
-                                          y: cell.bounds.midY - ink.midY)
-            cell.path = path.copy(using: &shift)
+            var shift = CGAffineTransform(translationX: 161 - path.boundingBoxOfPath.midX, y: 40)
+            cell.path = glyph == " " ? nil : path.copy(using: &shift)
             if animated {
                 let enter = CABasicAnimation(keyPath: "opacity")
-                enter.fromValue = 0.32
+                enter.fromValue = 0.14
                 enter.toValue = 1
-                enter.beginTime = CACurrentMediaTime() + 0.014 * Double(index)
+                enter.beginTime = CACurrentMediaTime() + 0.022 * Double(index)
                 enter.duration = 0.075
                 enter.fillMode = .backwards
                 cell.add(enter, forKey: "type")

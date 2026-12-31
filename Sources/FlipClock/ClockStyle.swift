@@ -56,7 +56,7 @@ enum ClockStyle: String, CaseIterable, Sendable {
         case .terminal: CGSize(width: 2000, height: 760)
         case .nixie: CGSize(width: 2000, height: 800)
         case .word: CGSize(width: 2000, height: 840)
-        case .metro: CGSize(width: 2000, height: 800)
+        case .metro: CGSize(width: 2000, height: 940)
         default: nil
         }
     }

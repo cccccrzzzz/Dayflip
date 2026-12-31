@@ -49,38 +49,35 @@ final class DialFaceTests: XCTestCase {
         update(date)
         let parts = try XCTUnwrap(face.layer.sublayers)
         let cursor = try XCTUnwrap(parts.last)
+        XCTAssertGreaterThan(cursor.bounds.height, cursor.bounds.width)
+        let command = try XCTUnwrap((parts[1] as? CAShapeLayer)?.path)
         XCTAssertEqual(cursor.animation(forKey: "blink") != nil,
                        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        XCTAssertLessThan(cursor.bounds.height, cursor.bounds.width / 4)
-        let cells = parts.prefix(5).compactMap { $0 as? CAShapeLayer }
+        let cells = parts.compactMap { $0 as? CAShapeLayer }.filter { $0.frame.width == 322 }
         XCTAssertEqual(cells.count, 5)
         let paths = cells.map(\.path)
         update(date.addingTimeInterval(60))
         XCTAssertEqual(cells.indices.filter { cells[$0].path != paths[$0] }, [4])
+        face.update(reading: ClockReading(date: date, use24Hour: true), date: date, scale: 1, animated: false)
+        XCTAssertNotEqual((parts[1] as? CAShapeLayer)?.path, command)
     }
 
-    func testMetroOnlyMovesChangedDigitsAndReusesSeparator() async throws {
+    func testSpaceAdvancesAndStationSignStaysPut() async throws {
         _ = NSApplication.shared
+        let font = NSFont.monospacedSystemFont(ofSize: 50, weight: .regular)
+        let words = CardArtwork.outlines("A B", font: font, tracking: 0)
+        let adjacent = CardArtwork.outlines("AB", font: font, tracking: 0)
+        XCTAssertGreaterThan(words.boundingBoxOfPath.width, adjacent.boundingBoxOfPath.width)
         let face = MetroFace()
         face.layer.bounds = CGRect(origin: .zero, size: try XCTUnwrap(ClockStyle.metro.canvasSize))
-        let now = try XCTUnwrap(Calendar(identifier: .gregorian).date(
-            from: DateComponents(year: 2026, month: 12, day: 29, hour: 9, minute: 41)
-        ))
+        let now = Date()
         let reading = ClockReading(date: now, use24Hour: true)
         face.update(reading: reading, date: nil, scale: 2, animated: false)
         let sign = try XCTUnwrap(face.layer.sublayers)
-        let bullets = sign.filter { $0.cornerRadius > 0 }
-        XCTAssertEqual(bullets.count, 2)
-        XCTAssertTrue(bullets.allSatisfy { !$0.isHidden })
-        let next = ClockReading(date: now.addingTimeInterval(60), use24Hour: false)
-        face.update(reading: next, date: nil, scale: 2, animated: true)
-        XCTAssertEqual(sign.filter { $0.animation(forKey: "arrive") != nil }.count, 1)
-        XCTAssertTrue(bullets.allSatisfy { ($0.sublayers?.first as? CAShapeLayer)?.path != nil })
-        face.update(reading: next, date: now, scale: 2, animated: true)
-        XCTAssertTrue(bullets.allSatisfy { $0.isHidden })
+        XCTAssertEqual(sign.filter { $0.cornerRadius > 0 }.count, 9)
+        face.update(reading: reading, date: now, scale: 2, animated: true)
         XCTAssertEqual(face.layer.sublayers, sign)
+        XCTAssertEqual(sign.filter { $0.animation(forKey: "arrive") != nil }.count, 1)
         XCTAssertTrue(sign.allSatisfy { face.layer.bounds.contains($0.frame) })
-        face.update(reading: reading, date: nil, scale: 2, animated: false)
-        XCTAssertTrue(bullets.allSatisfy { ($0.sublayers?.first as? CAShapeLayer)?.path == nil })
     }
 }

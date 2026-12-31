@@ -26,6 +26,7 @@ extension ClockStyle {
         switch self {
         case .mono: dialColor(0xFFFFFF)
         case .word: dialColor(0xF3EFE6)
+        case .nixie: dialColor(0x090605)
         default: dialColor(0)
         }
     }
@@ -39,14 +40,25 @@ func dialColor(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
 /// Keep the contours as vectors, including on external Retina displays.
 @MainActor
 enum DialType {
-    static func path(_ text: String, font: NSFont, in box: CGRect) -> CGPath {
-        let path = CardArtwork.outlines(text, font: font, tracking: 0)
+    static func path(_ text: String, font: NSFont, tracking: CGFloat = 0, in box: CGRect,
+                     leftAligned: Bool = false) -> CGPath {
+        let path = CardArtwork.outlines(text, font: font, tracking: tracking)
         let ink = path.boundingBoxOfPath
         guard !ink.isEmpty else { return path }
         let fit = min(box.width / ink.width, box.height / ink.height)
-        let x = box.midX - ink.midX * fit
+        let x = leftAligned ? box.minX - ink.minX * fit : box.midX - ink.midX * fit
         var transform = CGAffineTransform(a: fit, b: 0, c: 0, d: fit,
                                          tx: x, ty: box.midY - ink.midY * fit)
         return path.copy(using: &transform) ?? path
+    }
+
+    @discardableResult
+    static func add(_ path: CGPath, color: CGColor, to parent: CALayer) -> CAShapeLayer {
+        let shape = CAShapeLayer()
+        shape.frame = parent.bounds
+        shape.path = path
+        shape.fillColor = color
+        parent.addSublayer(shape)
+        return shape
     }
 }
