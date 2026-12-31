@@ -23,6 +23,7 @@ app="${DAYFLIP_OUTPUT_DIR:-$PWD/dist}/$product.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/$product" "$app/Contents/MacOS/$product"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
+install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
 
 if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns ||
       Sources/FlipClock/DialDigits.swift -nt .build/AppIcon.icns ]]; then
