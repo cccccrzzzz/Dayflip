@@ -34,6 +34,7 @@ final class ScreenPanel: NSPanel {
     enum Role { case idle, companion }
     let role: Role
     var onDismiss: (() -> Void)?
+    var onPointerMove: ((NSEvent) -> Void)?
     var onToggleWindow: (() -> Void)?
     private let originalPointer = NSEvent.mouseLocation
     override var canBecomeKey: Bool { role == .idle }
@@ -51,7 +52,7 @@ final class ScreenPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         animationBehavior = .none
         isMovable = false
-        acceptsMouseMovedEvents = role == .idle
+        acceptsMouseMovedEvents = true
         contentView = clock
         if role == .idle {
             clock.addTrackingArea(NSTrackingArea(
@@ -73,6 +74,10 @@ final class ScreenPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         guard role == .idle else {
+            if event.type == .mouseMoved {
+                onPointerMove?(event)
+                return
+            }
             super.sendEvent(event)
             return
         }

@@ -82,7 +82,7 @@ final class PresentationTests: XCTestCase {
                 defer { panel.close() }
                 XCTAssertEqual(panel.frame, screen.frame)
                 XCTAssertEqual(panel.canBecomeKey, role == .idle)
-                XCTAssertEqual(panel.acceptsMouseMovedEvents, role == .idle)
+                XCTAssertTrue(panel.acceptsMouseMovedEvents)
                 XCTAssertFalse(panel.canBecomeMain)
                 var dismissed = false
                 panel.onDismiss = { dismissed = true }
@@ -114,6 +114,7 @@ final class PresentationTests: XCTestCase {
         for _ in 0..<3 {
             clock.toggleFullScreen(nil)
             XCTAssertTrue(clock.isImmersive)
+            XCTAssertTrue(clock.acceptsMouseMovedEvents)
             XCTAssertEqual(clock.frame, screen.frame)
             XCTAssertFalse(clock.styleMask.contains(.titled))
             XCTAssertFalse(clock.hasShadow)
@@ -125,6 +126,7 @@ final class PresentationTests: XCTestCase {
             }
             clock.toggleFullScreen(nil)
             XCTAssertFalse(clock.isImmersive)
+            XCTAssertFalse(clock.acceptsMouseMovedEvents)
             XCTAssertEqual(clock.frame, initial)
             XCTAssertTrue(clock.styleMask.contains(.titled))
             XCTAssertTrue(clock.contentView === view)

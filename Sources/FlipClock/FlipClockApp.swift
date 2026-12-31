@@ -19,6 +19,7 @@ final class ClockWindow: NSWindow {
     private var windowedFrame: NSRect?
     var isImmersive: Bool { windowedFrame != nil }
     var onModeChange: (() -> Void)?
+    var onPointerMove: ((NSEvent) -> Void)?
     var onCycleStyle: ((_ previous: Bool) -> Void)?
     private(set) var showingDate = false
     var onDateChange: ((_ animate: Bool) -> Void)?
@@ -50,6 +51,7 @@ final class ClockWindow: NSWindow {
             isMovable = false
             setFrame(display.frame, display: true)
         }
+        acceptsMouseMovedEvents = isImmersive
         onModeChange?()
     }
 
@@ -64,6 +66,10 @@ final class ClockWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if isImmersive, event.type == .mouseMoved {
+            onPointerMove?(event)
+            return
+        }
         if event.type == .keyDown, event.keyCode == 123 || event.keyCode == 124,
            event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
             if !event.isARepeat { onCycleStyle?(event.keyCode == 123) }
@@ -245,6 +251,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             let face = makeClock(size: screen.frame.size, manual: !idle)
             let panel = ScreenPanel(screen: screen, clock: face, role: idle ? .idle : .companion)
             panel.onDismiss = { [weak self] in self?.dismissOverlay() }
+            panel.onPointerMove = window?.onPointerMove
             panel.onToggleWindow = { [weak self] in self?.window?.toggleFullScreen(nil) }
             if idle { panel.delegate = self }
             panels[id] = panel
@@ -288,6 +295,10 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             backing: .buffered, defer: false
         )
         self.window = window
+        window.onPointerMove = { [weak window, weak cursor] event in
+            guard let window, window.isImmersive, cursor?.shouldDismiss(on: event) == true else { return }
+            window.close()
+        }
         window.onDateChange = { [weak self] animate in self?.changeDate(animate: animate) }
         window.onModeChange = { [weak self] in self?.manualModeChanged() }
         window.onCycleStyle = { [weak self] previous in

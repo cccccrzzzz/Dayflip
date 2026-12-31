@@ -7,6 +7,8 @@ final class ClockCursor: NSObject, NSMenuDelegate {
     var isPresenting = false { didSet { update() } }
     private weak var openMenu: NSMenu?
     private var hidden = false
+    private var origin = NSPoint.zero
+    private var hiddenSince: TimeInterval = 0
     private let setHidden: (Bool) -> Void
     private var idleCursorPushed = false
 
@@ -52,10 +54,23 @@ final class ClockCursor: NSObject, NSMenuDelegate {
         update()
     }
 
+    // Use one screen-space origin across displays. Ignore queued moves from
+    // the opening click or menu tracking and small trackpad jitter.
+    func shouldDismiss(on event: NSEvent) -> Bool {
+        guard hidden, event.type == .mouseMoved, event.timestamp >= hiddenSince else { return false }
+        let point = NSEvent.mouseLocation
+        return hypot(point.x - origin.x, point.y - origin.y) >= 3
+            || hypot(event.deltaX, event.deltaY) >= 3
+    }
+
     private func update() {
         let shouldHide = isPresenting && openMenu == nil
         guard hidden != shouldHide else { return }
         hidden = shouldHide
+        if hidden {
+            origin = NSEvent.mouseLocation
+            hiddenSince = ProcessInfo.processInfo.systemUptime
+        }
         setHidden(shouldHide)
     }
 }
