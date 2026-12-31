@@ -34,6 +34,8 @@ enum CardArtwork {
             MatrixArtwork.draw(context, text: text, period: period, caption: caption)
         case .studio:
             StudioArtwork.draw(context, text: text, period: period, caption: caption)
+        case .pixel:
+            return PixelArtwork.image(PixelArtwork.pixels(text: text, period: period, caption: caption))
         }
         guard let image = context.makeImage() else { return nil }
         return style == .matrix ? amberImage(image) : image

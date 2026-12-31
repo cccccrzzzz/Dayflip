@@ -51,9 +51,20 @@ final class ScreenPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         animationBehavior = .none
         isMovable = false
-        acceptsMouseMovedEvents = true
+        acceptsMouseMovedEvents = role == .idle
         contentView = clock
+        if role == .idle {
+            clock.addTrackingArea(NSTrackingArea(
+                rect: .zero, options: [.cursorUpdate, .activeAlways, .inVisibleRect],
+                owner: self, userInfo: nil
+            ))
+        }
         setFrame(screen.frame, display: false)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if role == .idle, isVisible { ClockCursor.idlePointer.set() }
+        else { super.cursorUpdate(with: event) }
     }
 
     override func toggleFullScreen(_ sender: Any?) {

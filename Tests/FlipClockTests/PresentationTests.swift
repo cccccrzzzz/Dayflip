@@ -4,6 +4,38 @@ import XCTest
 
 final class PresentationTests: XCTestCase {
     @MainActor
+    func testCursorHidesImmediatelyAndBalancesRepeatedDisplayUpdates() async {
+        var changes = [Bool]()
+        let cursor = ClockCursor { changes.append($0) }
+        cursor.isPresenting = false
+        XCTAssertTrue(changes.isEmpty)
+        cursor.isPresenting = true
+        XCTAssertEqual(changes, [true])
+        cursor.isPresenting = true
+        cursor.isPresenting = false
+        cursor.isPresenting = false
+        XCTAssertEqual(changes, [true, false])
+    }
+
+    @MainActor
+    func testCursorIsVisibleInMenuAndStaysVisibleIfClockCloses() async {
+        _ = NSApplication.shared
+        var changes = [Bool]()
+        let cursor = ClockCursor { changes.append($0) }
+        let menu = NSMenu()
+        cursor.isPresenting = true
+        cursor.menuWillOpen(menu)
+        cursor.isPresenting = true
+        XCTAssertEqual(changes, [true, false])
+        cursor.menuDidClose(menu)
+        XCTAssertEqual(changes, [true, false, true])
+        cursor.menuWillOpen(menu)
+        cursor.isPresenting = false
+        cursor.menuDidClose(menu)
+        XCTAssertEqual(changes, [true, false, true, false])
+    }
+
+    @MainActor
     func testEscapeClosesWithoutRestoringWindowControls() async throws {
         _ = NSApplication.shared
         let clock = ClockWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
@@ -50,6 +82,7 @@ final class PresentationTests: XCTestCase {
                 defer { panel.close() }
                 XCTAssertEqual(panel.frame, screen.frame)
                 XCTAssertEqual(panel.canBecomeKey, role == .idle)
+                XCTAssertEqual(panel.acceptsMouseMovedEvents, role == .idle)
                 XCTAssertFalse(panel.canBecomeMain)
                 var dismissed = false
                 panel.onDismiss = { dismissed = true }

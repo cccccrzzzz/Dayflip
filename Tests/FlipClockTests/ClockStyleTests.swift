@@ -6,8 +6,9 @@ final class ClockStyleTests: XCTestCase {
     func testStyleCycleAndUpgradeDefaults() {
         XCTAssertEqual(ClockStyle(preference: nil), .classic)
         XCTAssertEqual(ClockStyle(preference: "unknown"), .classic)
-        XCTAssertEqual(ClockStyle.classic.neighbor(previous: true), .studio)
-        XCTAssertEqual(ClockStyle.studio.neighbor(previous: false), .classic)
+        XCTAssertEqual(ClockStyle.classic.neighbor(previous: true), .pixel)
+        XCTAssertEqual(ClockStyle.studio.neighbor(previous: false), .pixel)
+        XCTAssertEqual(ClockStyle.pixel.neighbor(previous: false), .classic)
         for style in ClockStyle.allCases {
             XCTAssertEqual(ClockStyle(preference: style.rawValue), style)
             XCTAssertEqual(style.neighbor(previous: true).neighbor(previous: false), style)

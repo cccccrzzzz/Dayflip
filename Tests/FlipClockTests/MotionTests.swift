@@ -69,6 +69,13 @@ final class MotionTests: XCTestCase {
                 XCTAssertEqual(parts[0].sublayers?.count, 1)
                 animation = parts[0].animation(forKey: "bounds.size.height")
                 XCTAssertNotNil(parts[1].animation(forKey: "position.y"))
+            case .pixel:
+                XCTAssertEqual(parts.count, 1)
+                let frames = try XCTUnwrap(parts[0].animation(forKey: "contentsRect") as? CAKeyframeAnimation)
+                XCTAssertEqual(frames.calculationMode, .discrete)
+                XCTAssertEqual(frames.values?.count, PixelScatter.frameCount)
+                XCTAssertEqual(parts[0].magnificationFilter, .nearest)
+                animation = frames
             }
             let motion = try XCTUnwrap(animation)
             XCTAssertFalse(motion.isRemovedOnCompletion)

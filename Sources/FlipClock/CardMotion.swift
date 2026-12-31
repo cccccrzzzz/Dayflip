@@ -8,7 +8,8 @@ final class CardTimeline {
         let target: CALayer
         let key: String
         let property: String
-        let values: [CGFloat]
+        let values: [Any]
+        let mode: CAAnimationCalculationMode
         let times: [Double]?
         let curves: [CAMediaTimingFunction]
         let delay: CFTimeInterval
@@ -33,8 +34,18 @@ final class CardTimeline {
              times: [Double]? = nil, curves: [CAMediaTimingFunction] = [],
              delay: CFTimeInterval = 0, length: CFTimeInterval? = nil) {
         tracks.append(Track(target: target, key: key ?? property, property: property,
-                            values: values, times: times, curves: curves,
+                            values: values, mode: .linear, times: times, curves: curves,
                             delay: delay, length: length ?? duration))
+    }
+
+    func addFrames(_ target: CALayer, count: Int) {
+        let width = 1 / CGFloat(count)
+        let frames = (0..<count).map {
+            NSValue(rect: CGRect(x: CGFloat($0) * width, y: 0, width: width, height: 1))
+        }
+        tracks.append(Track(target: target, key: "contentsRect", property: "contentsRect",
+                            values: frames, mode: .discrete, times: nil, curves: [],
+                            delay: 0, length: duration))
     }
 
     /// Position on the canonical clock-to-date path, independent of playback direction.
@@ -52,6 +63,7 @@ final class CardTimeline {
             let delay = returning ? duration - track.delay - track.length : track.delay
             animation.beginTime = track.target.convertTime(start + delay, from: nil)
             animation.duration = track.length
+            animation.calculationMode = track.mode
             animation.preferredFrameRateRange = frameRate
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false
@@ -80,7 +92,7 @@ final class CardTimeline {
 @MainActor
 enum CardMotion {
     static func install(_ motion: ClockStyle.Motion, on timeline: CardTimeline,
-                        from old: CGImage, to new: CGImage, scale: CGFloat) {
+                        from old: CGImage, to new: CGImage, scale: CGFloat, scatterSheet: CGImage? = nil) {
         let stack = timeline.stack
         let bounds = stack.bounds
         let height = bounds.height
@@ -142,6 +154,14 @@ enum CardMotion {
             stack.addSublayer(light)
             animate(light, "position.y", from: height, to: 0, easing: sweep)
             timeline.add(light, "opacity", values: [0, 1, 1, 0], times: [0, 0.08, 0.92, 1])
+
+        case .scatter:
+            guard let sheet = scatterSheet ?? PixelScatter.atlas(from: old, to: new) else { return }
+            let sprite = face(sheet, in: stack)
+            sprite.magnificationFilter = .nearest
+            sprite.minificationFilter = .nearest
+            sprite.contentsRect = CGRect(x: 0, y: 0, width: 1 / CGFloat(PixelScatter.frameCount), height: 1)
+            timeline.addFrames(sprite, count: PixelScatter.frameCount)
 
         case .flip:
             preconditionFailure("Mechanical transitions use hinged leaves")

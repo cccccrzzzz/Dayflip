@@ -15,6 +15,7 @@ struct ClockLayout {
         case .mono: 0.18
         case .studio: 0.055
         case .matrix: 0.13
+        case .pixel: 0.095
         case .classic, .ghost: 0.08
         }
         let span = style == .departures ? 2.456 : 2.0
@@ -68,7 +69,6 @@ final class ClockView: NSView {
     private var reading: ClockReading?
     private var preview: MonthDay?
     private var dimmed = false
-    var onMouseMoved: (() -> Void)?
     var zoom = 0 {
         didSet { needsLayout = true }
     }
@@ -78,10 +78,6 @@ final class ClockView: NSView {
         wantsLayer = true
         nightShade.backgroundColor = NSColor.black.cgColor
         installStyle()
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseMoved],
-            owner: self, userInfo: nil
-        ))
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel("当前时间")
@@ -205,10 +201,6 @@ final class ClockView: NSView {
         cards = (0..<count).map { _ in FlipCard(style: style) }
         layer?.backgroundColor = (style == .mono ? NSColor.white : .black).cgColor
         for card in cards { layer?.addSublayer(card.layer) }
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        onMouseMoved?()
     }
 
     override func mouseDown(with event: NSEvent) {

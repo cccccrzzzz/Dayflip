@@ -109,7 +109,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var zoom = 0
     private var minuteTimer: Timer?
     private var dateRequest: Task<Void, Never>?
-    private var cursorTimer: Timer?
+    private let cursor = ClockCursor()
     private let defaults = UserDefaults.standard
     private var use24Hour = true
     private var nightDimming = true
@@ -168,7 +168,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         face.zoom = zoom
         if manual {
             face.menu = displayMenu.copy() as? NSMenu
-            face.onMouseMoved = { [weak self] in self?.scheduleCursorHide() }
+            face.menu?.delegate = cursor
         }
         return face
     }
@@ -178,7 +178,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         dayButton.hideDateCard()
         monitor.mode = .overlay
         syncScreens(NSScreen.screens)
-        if monitor.mode == .overlay { NSCursor.setHiddenUntilMouseMoves(true) }
     }
 
     private func dismissOverlay() {
@@ -257,6 +256,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         if idle, let key = panels[primary.clockDisplayID], !key.isKeyWindow {
             key.makeKeyAndOrderFront(nil)
         }
+        if idle, monitor.mode == .overlay { cursor.beginIdle() }
     }
 
     private func stopClock() {
@@ -264,9 +264,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         dateRequest = nil
         minuteTimer?.invalidate()
         minuteTimer = nil
-        cursorTimer?.invalidate()
-        cursorTimer = nil
-        NSCursor.setHiddenUntilMouseMoves(false)
+        cursor.restore()
     }
 
     @objc private func showManual() { openManual(fullScreen: true) }
@@ -308,7 +306,6 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         window.contentMinSize = NSSize(width: 320, height: 180)
         window.contentView = clock
         window.isMovableByWindowBackground = true
-        window.acceptsMouseMovedEvents = true
         window.delegate = self
         window.center()
         if fullScreen {
@@ -352,6 +349,10 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     func applicationDidResignActive(_ notification: Notification) {
         // Do not leave a high-level clock covering other apps after a deliberate app switch.
         if let window, window.isImmersive { window.close() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        cursor.restore()
     }
 
     @objc private func resync() {
@@ -422,12 +423,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         // These options are scoped to Dayflip while it is the active app.
         let immersive = window?.isImmersive == true
         NSApp.presentationOptions = immersive ? [.hideDock, .hideMenuBar] : []
-        if immersive {
-            scheduleCursorHide()
-        } else {
-            cursorTimer?.invalidate()
-            NSCursor.setHiddenUntilMouseMoves(false)
-        }
+        cursor.isPresenting = immersive && window?.isKeyWindow == true && NSApp.isActive
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -437,24 +433,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
         guard notification.object as? NSWindow === window else { return }
         resetPreview()
-        cursorTimer?.invalidate()
-        NSCursor.setHiddenUntilMouseMoves(false)
-    }
-
-    private func scheduleCursorHide() {
-        guard let window, window.isKeyWindow, window.isImmersive else { return }
-        if let cursorTimer, cursorTimer.isValid {
-            cursorTimer.fireDate = Date(timeIntervalSinceNow: 2)
-            return
-        }
-        cursorTimer = Timer.scheduledTimer(
-            timeInterval: 2, target: self, selector: #selector(hideCursor), userInfo: nil, repeats: false
-        )
-    }
-
-    @objc private func hideCursor() {
-        guard let window, window.isKeyWindow, window.isImmersive else { return }
-        NSCursor.setHiddenUntilMouseMoves(true)
+        cursor.isPresenting = false
     }
 
     private func addStyleMenu(to menu: NSMenu) {

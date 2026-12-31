@@ -39,16 +39,24 @@ final class FlipCard {
 
     // One spare only in manual full screen. It usually shares its image with a moving leaf.
     private var spare: Face?
+    private var scatterSheet: CGImage?
     private var preparing: CardValue?
     private(set) var preparation: Task<Void, Never>?
 
-    init(style: ClockStyle = .classic) { self.style = style }
+    init(style: ClockStyle = .classic) {
+        self.style = style
+        if style == .pixel {
+            layer.magnificationFilter = .nearest
+            layer.minificationFilter = .nearest
+        }
+    }
 
     func clearSpare() {
         preparation?.cancel()
         preparation = nil
         preparing = nil
         spare = nil
+        scatterSheet = nil
     }
 
     func prepare(_ value: CardValue) {
@@ -61,11 +69,16 @@ final class FlipCard {
         preparing = value
         let pixels = sizeInPixels
         let style = style
-        let drawing = Task.detached(priority: .userInitiated) {
-            guard !Task.isCancelled else { return nil as CGImage? }
+        let pixelSource = style == .pixel && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? current?.image : nil
+        let drawing = Task.detached(priority: .userInitiated) { () -> (CGImage, CGImage?)? in
+            guard !Task.isCancelled else { return nil }
             return autoreleasepool {
                 guard let image = value.draw(pixels: pixels, style: style) else { return nil }
-                return style == .matrix ? CardArtwork.preparedMatrixImage(image) : image
+                let sheet = pixelSource.flatMap {
+                    value.isDate ? PixelScatter.atlas(from: $0, to: image) : PixelScatter.atlas(from: image, to: $0)
+                }
+                return (style == .matrix ? CardArtwork.preparedMatrixImage(image) : image, sheet)
             }
         }
         preparation = Task { [weak self] in
@@ -77,7 +90,8 @@ final class FlipCard {
             guard !Task.isCancelled, let self, self.preparing == value, self.sizeInPixels == pixels else { return }
             self.preparation = nil
             self.preparing = nil
-            self.spare = result.map { Face(key: value, image: $0) }
+            self.spare = result.map { Face(key: value, image: $0.0) }
+            self.scatterSheet = result?.1
         }
     }
 
@@ -98,6 +112,8 @@ final class FlipCard {
         // LED is already 31 px across, even on the largest dot-matrix face.
         if style == .matrix, pixels.height > 800 {
             pixels = CGSize(width: 800, height: 800)
+        } else if style == .pixel, pixels.width > 0, pixels.height > 0 {
+            pixels = CGSize(width: PixelArtwork.side, height: PixelArtwork.side)
         }
         let sameSize = sizeInPixels == pixels
         if !sameSize { clearSpare() }
@@ -106,6 +122,9 @@ final class FlipCard {
             if !animated { finish() }
             return
         }
+        // The sheet belongs to the current/spare pair. A new minute or date
+        // invalidates both, but reversing the pair reuses the same sheet.
+        if style == .pixel, spare?.key != key { clearSpare() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -125,7 +144,17 @@ final class FlipCard {
             // while Space was held, update the returning side without restarting the turn.
             if let previous = opposite, previous.key.isDate == key.isDate,
                let next = image(for: key, pixels: pixels) {
-                replaceContents(in: layer, from: previous.image, to: next)
+                if style == .pixel {
+                    // A new minute changes one endpoint of the sprite sheet.
+                    let start = timeline.returning ? current?.image : next
+                    let end = timeline.returning ? next : current?.image
+                    if let start, let end {
+                        timeline.stack.sublayers?.first?.contents = PixelScatter.atlas(from: start, to: end)
+                        layer.contents = end
+                    }
+                } else {
+                    replaceContents(in: layer, from: previous.image, to: next)
+                }
                 opposite = Face(key: key, image: next)
                 reverse(timeline, at: time)
                 return
@@ -153,7 +182,8 @@ final class FlipCard {
         if style.motion == .flip {
             flip(on: timeline, from: start, to: end, dateFlip: dateFlip)
         } else {
-            CardMotion.install(style.motion, on: timeline, from: start, to: end, scale: scale)
+            CardMotion.install(style.motion, on: timeline, from: start, to: end, scale: scale,
+                               scatterSheet: scatterSheet)
         }
         play(timeline, from: upward ? duration : 0, upward: upward, at: time)
     }
@@ -170,6 +200,7 @@ final class FlipCard {
 
     private func reverse(_ timeline: CardTimeline, at time: CFTimeInterval) {
         (current, opposite) = (opposite, current)
+        if style == .pixel, spare != nil { spare = opposite }
         play(timeline, from: timeline.position(at: time), upward: !timeline.returning, at: time)
     }
 
