@@ -98,11 +98,13 @@ open -a Dayflip
       <br><strong>Word · 中文时刻</strong><br>换字时逐字落墨，最后盖上时辰或星期的朱印
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="时代广场车站标牌风格，大号白字配彩色线路圆标"></a>
-      <br><strong>NYC Metro · 纽约地铁</strong><br>纽约地铁标牌风格，显示 Mac 本地时间
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="纽约地铁风格的站牌显示 09:41 和 Shanghai–UTC+8，彩色圆标拼出 TUE DEC 29"></a>
+      <br><strong>NYC Metro · 纽约地铁</strong><br>站名显示时区，彩色圆标拼出星期和月日
     </td>
   </tr>
 </table>
+
+NYC Metro 跟随 Mac 的本地时间。站名取自系统时区的代表城市，无需定位或联网。没有代表城市时只显示 UTC 偏移。手动全屏时按住空格，大字显示月日，圆标显示星期和年份。
 
 开启「减弱动态效果」后，Terminal 的光标保持常亮。
 

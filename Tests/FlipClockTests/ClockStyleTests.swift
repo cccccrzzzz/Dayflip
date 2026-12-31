@@ -44,12 +44,15 @@ final class ClockStyleTests: XCTestCase {
         _ = NSApplication.shared
         let clock = ClockView(frame: NSRect(x: 0, y: 0, width: 1440, height: 900))
         let layer = try XCTUnwrap(clock.layer)
-        let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(
-            from: DateComponents(year: 2026, month: 12, day: 29, hour: 9, minute: 41)
-        ))
-        let time = ClockReading(date: date, use24Hour: true)
-        let am = ClockReading(date: date, use24Hour: false)
         for style in ClockStyle.allCases {
+            var calendar = Calendar(identifier: .gregorian)
+            // Keep the public gallery independent of the machine rendering it.
+            if style == .metro { calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai")) }
+            let date = try XCTUnwrap(calendar.date(
+                from: DateComponents(year: 2026, month: 12, day: 29, hour: 9, minute: 41)
+            ))
+            let time = ClockReading(date: date, use24Hour: true, calendar: calendar)
+            let am = ClockReading(date: date, use24Hour: false, calendar: calendar)
             clock.style = style
             clock.display(time, animate: false)
             let roots = try XCTUnwrap(layer.sublayers)

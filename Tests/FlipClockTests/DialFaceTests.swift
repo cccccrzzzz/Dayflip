@@ -74,10 +74,20 @@ final class DialFaceTests: XCTestCase {
         let reading = ClockReading(date: now, use24Hour: true)
         face.update(reading: reading, date: nil, scale: 2, animated: false)
         let sign = try XCTUnwrap(face.layer.sublayers)
-        XCTAssertEqual(sign.filter { $0.cornerRadius > 0 }.count, 9)
+        let bullets = sign.filter { $0.cornerRadius > 0 }
+        XCTAssertEqual(bullets.count, 8)
+        let weekday = bullets.prefix(3).map(\.frame)
+        let original = face.badgeText
         face.update(reading: reading, date: now, scale: 2, animated: true)
         XCTAssertEqual(face.layer.sublayers, sign)
+        XCTAssertEqual(bullets.filter { !$0.isHidden }.count, 7)
+        XCTAssertEqual(bullets.prefix(3).map(\.frame), weekday)
         XCTAssertEqual(sign.filter { $0.animation(forKey: "arrive") != nil }.count, 1)
         XCTAssertTrue(sign.allSatisfy { face.layer.bounds.contains($0.frame) })
+        face.update(reading: reading, date: nil, scale: 2, animated: false)
+        XCTAssertEqual(face.layer.sublayers, sign)
+        XCTAssertEqual(face.badgeText, original)
+        XCTAssertTrue(bullets.allSatisfy { !$0.isHidden })
+        XCTAssertTrue(sign.allSatisfy { $0.animation(forKey: "arrive") == nil })
     }
 }

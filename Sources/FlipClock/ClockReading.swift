@@ -8,6 +8,10 @@ struct ClockReading: Equatable, Sendable {
     private let use24Hour: Bool
     private let minuteIndex: Int
     private let utcOffset: Int
+    let timeZone: TimeZone
+
+    /// Other labels on the dial must refer to the same local minute as the digits.
+    var minuteStart: Date { Date(timeIntervalSinceReferenceDate: TimeInterval(minuteIndex) * 60) }
 
     init(date: Date, use24Hour: Bool, calendar: Calendar = .autoupdatingCurrent) {
         let hour = calendar.component(.hour, from: date)
@@ -17,7 +21,8 @@ struct ClockReading: Equatable, Sendable {
         period = use24Hour ? nil : (hour < 12 ? "AM" : "PM")
         self.use24Hour = use24Hour
         minuteIndex = Self.minuteIndex(for: date)
-        utcOffset = calendar.timeZone.secondsFromGMT(for: date)
+        timeZone = calendar.timeZone
+        utcOffset = timeZone.secondsFromGMT(for: date)
     }
 
     var accessibilityText: String {

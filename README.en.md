@@ -100,11 +100,13 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
       <br><strong>Word</strong><br>Chinese characters appear in ink, followed by a vermilion seal.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="Times Square sign with route symbols and a bold arrow"></a>
-      <br><strong>NYC Metro</strong><br>A subway sign showing your Mac’s local time.
+      <a href="Docs/Screenshots/metro.png"><img src="Docs/Screenshots/metro.png" alt="Subway sign showing 09:41 and Shanghai–UTC+8, with TUE DEC 29 in colored circles"></a>
+      <br><strong>NYC Metro</strong><br>Your time zone on the station sign, with the date in route circles.
     </td>
   </tr>
 </table>
+
+NYC Metro follows your Mac’s local time. It uses the representative city for your system time zone and needs no location access or internet connection. If the zone has no city, the sign shows just the UTC offset. Hold Space in manual full screen to see the month and day in large type and the weekday and year in the circles.
 
 With Reduce Motion enabled, Terminal displays a steady cursor.
 
