@@ -90,8 +90,8 @@ Look for today’s day number on the right side of the menu bar. If you can’t 
       <br><strong>Terminal</strong><br>Digits type in beside a blinking cursor.
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Four orange wire digits in glass tubes"></a>
-      <br><strong>Nixie</strong><br>Only the tubes that change light up again.
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="Orange digits glowing through fine wire mesh under curved glass"></a>
+      <br><strong>Nixie</strong><br>Warm light behind wire mesh. Only the digits that change reignite.
     </td>
   </tr>
   <tr>

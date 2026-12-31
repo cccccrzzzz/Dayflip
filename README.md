@@ -88,8 +88,8 @@ open -a Dayflip
       <br><strong>Terminal · 绿色终端</strong><br>逐字显现，光标闪烁
     </td>
     <td align="center">
-      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="四支橙红色辉光管和玻璃外壳"></a>
-      <br><strong>Nixie · 辉光管</strong><br>只有变化的灯管重新点亮
+      <a href="Docs/Screenshots/nixie.png"><img src="Docs/Screenshots/nixie.png" alt="弧面玻璃下，橙红色数字透过细密的金属网发光"></a>
+      <br><strong>Nixie · 辉光管</strong><br>细网透出暖光，只有变动的数字重新点亮
     </td>
   </tr>
   <tr>

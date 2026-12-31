@@ -28,6 +28,12 @@ final class NixieFace: DialFace {
                 cathode.frame = CGRect(x: 36, y: 144, width: 368, height: 560)
                 glass.addSublayer(cathode)
                 cathodes.append(cathode)
+
+                // The screen and reflections physically cross the lit wire.
+                let lens = CALayer()
+                lens.frame = glass.bounds
+                lens.contents = artwork.lens
+                glass.addSublayer(lens)
             }
             separator.frame = CGRect(x: 912, y: 174, width: 176, height: 500)
             layer.addSublayer(separator)
@@ -70,10 +76,11 @@ private final class NixieArtwork {
         return instance
     }
 
-    private lazy var wires = "0123456789".map { Self.wire($0) }
     private var lit: [Character: CGImage] = [:]
     private var marks: [String: CGImage] = [:]
-    lazy var glass = Self.image(440, 800, scale: 1.5) { drawGlass($0) }
+    // Exactly two static surfaces for all tubes, even with multiple displays.
+    lazy var glass = Self.image(440, 800, scale: 1.25) { Tube($0).drawBack() }
+    lazy var lens = Self.image(440, 800, scale: 1.5) { Tube($0).drawFront() }
     private(set) var preparation: Task<Void, Never>?
 
     /// The first Space press should only exchange textures. Both displays
@@ -166,114 +173,211 @@ private final class NixieArtwork {
             c.setLineWidth(width)
             c.strokePath()
         }
-        c.setShadow(offset: .zero, blur: 50, color: dialColor(0xFD2501))
-        stroke(23, 0xFF3200)
-        c.setShadow(offset: .zero, blur: 18, color: dialColor(0xFF3F00))
-        stroke(19, 0xFF5403)
-        c.setShadow(offset: .zero, blur: 8, color: dialColor(0xFF930A))
-        stroke(14, 0xFF9C21)
-        c.setShadow(offset: .zero, blur: 5, color: dialColor(0xFFBA44))
-        stroke(8, 0xFFE19F)
+        c.setShadow(offset: .zero, blur: 56, color: dialColor(0xFF2300))
+        stroke(24, 0xF63701)
+        c.setShadow(offset: .zero, blur: 22, color: dialColor(0xFF3400))
+        stroke(18, 0xFF5306)
+        c.setShadow(offset: .zero, blur: 11, color: dialColor(0xFF7100))
+        stroke(13, 0xFF8D12)
+        c.setShadow(offset: .zero, blur: 5, color: dialColor(0xFFAB24))
+        stroke(8, 0xFFCD64)
+        stroke(4, 0xFFFAEB)
     }
 
-    private func drawGlass(_ c: CGContext) {
-        func gradient(_ rect: CGRect, _ colors: [UInt32], radius: CGFloat = 0, vertical: Bool = false) {
-            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-            let ramp = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  colors: colors.map { dialColor($0) } as CFArray, locations: nil)!
-            c.saveGState()
+    /// Static materials in the same coordinates as the envelope. The two
+    /// surfaces are baked once so no gradients, shadows or mesh paths need
+    /// to be composited individually on a tick.
+    private struct Tube {
+        let c: CGContext
+        let bulb: CGPath
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        init(_ context: CGContext) {
+            c = context
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: 55, y: 103))
+            p.addQuadCurve(to: CGPoint(x: 20, y: 179), control: CGPoint(x: 20, y: 132))
+            p.addLine(to: CGPoint(x: 20, y: 580))
+            p.addCurve(to: CGPoint(x: 184, y: 741), control1: CGPoint(x: 20, y: 692), control2: CGPoint(x: 81, y: 728))
+            p.addCurve(to: CGPoint(x: 220, y: 775), control1: CGPoint(x: 212, y: 744), control2: CGPoint(x: 207, y: 775))
+            p.addCurve(to: CGPoint(x: 256, y: 741), control1: CGPoint(x: 233, y: 775), control2: CGPoint(x: 228, y: 744))
+            p.addCurve(to: CGPoint(x: 420, y: 580), control1: CGPoint(x: 359, y: 728), control2: CGPoint(x: 420, y: 692))
+            p.addLine(to: CGPoint(x: 420, y: 179))
+            p.addQuadCurve(to: CGPoint(x: 385, y: 103), control: CGPoint(x: 420, y: 132))
+            p.closeSubpath()
+            bulb = p
+        }
+
+        func stroke(_ path: CGPath, _ color: UInt32, _ alpha: CGFloat, _ width: CGFloat) {
             c.addPath(path)
+            c.setStrokeColor(dialColor(color, alpha: alpha))
+            c.setLineWidth(width)
+            c.strokePath()
+        }
+
+        func band(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ colors: [UInt32],
+                  radius: CGFloat = 0, vertical: Bool = false) {
+            c.saveGState()
+            let rect = CGRect(x: x, y: y, width: w, height: h)
+            c.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
             c.clip()
-            let end = vertical ? CGPoint(x: rect.minX, y: rect.maxY) : CGPoint(x: rect.maxX, y: rect.minY)
+            let colors = colors.map { dialColor($0) } as CFArray
+            let ramp = CGGradient(colorsSpace: space, colors: colors, locations: nil)!
+            let end = vertical ? CGPoint(x: x, y: y + h) : CGPoint(x: x + w, y: y)
             c.drawLinearGradient(ramp, start: rect.origin, end: end, options: [])
             c.restoreGState()
         }
-        func stroke(_ path: CGPath, _ color: UInt32, _ alpha: CGFloat, _ width: CGFloat) {
-            c.setStrokeColor(dialColor(color, alpha: alpha))
-            c.setLineWidth(width)
-            c.addPath(path)
-            c.strokePath()
-        }
-        // The sealed glass nipple, domed shoulder and pinched foot.
-        let bulb = CGMutablePath()
-        bulb.move(to: CGPoint(x: 55, y: 103))
-        bulb.addQuadCurve(to: CGPoint(x: 20, y: 179), control: CGPoint(x: 20, y: 132))
-        bulb.addLine(to: CGPoint(x: 20, y: 580))
-        bulb.addCurve(to: CGPoint(x: 184, y: 741), control1: CGPoint(x: 20, y: 692), control2: CGPoint(x: 81, y: 728))
-        bulb.addCurve(to: CGPoint(x: 220, y: 775), control1: CGPoint(x: 212, y: 744), control2: CGPoint(x: 207, y: 775))
-        bulb.addCurve(to: CGPoint(x: 256, y: 741), control1: CGPoint(x: 233, y: 775), control2: CGPoint(x: 228, y: 744))
-        bulb.addCurve(to: CGPoint(x: 420, y: 580), control1: CGPoint(x: 359, y: 728), control2: CGPoint(x: 420, y: 692))
-        bulb.addLine(to: CGPoint(x: 420, y: 179))
-        bulb.addQuadCurve(to: CGPoint(x: 385, y: 103), control: CGPoint(x: 420, y: 132))
-        bulb.closeSubpath()
-        c.saveGState()
-        c.addPath(bulb)
-        c.clip()
-        gradient(CGRect(x: 20, y: 98, width: 400, height: 680),
-                 [0x372320, 0x130F11, 0x21110C, 0x37160A, 0x361406, 0x271108, 0x170E0B, 0x110D0E, 0x3C2520])
-        // Top mica disc, steel struts and electrode feedthroughs.
-        for x: CGFloat in [66, 374] {
-            gradient(CGRect(x: x-4, y: 118, width: 8, height: 550), [0x191516, 0x987054, 0x3E2516, 0x1D1410])
-        }
-        for y: CGFloat in [165, 656] {
-            gradient(CGRect(x: 56, y: y, width: 328, height: 17),
-                     [0x251510, 0x855237, 0x37211A, 0x0C0B0A], radius: 6, vertical: true)
-        }
-        for i in 0..<9 {
-            let x = 91 + CGFloat(i) * 32
-            gradient(CGRect(x: x, y: 112, width: 6, height: 57), [0x331B10, 0x895638, 0x130F0D])
-        }
-        // A fine hexagonal anode surrounding the stack of unlit cathodes.
-        let mesh = CGMutablePath()
-        for row in 0..<30 {
-            for column in 0..<15 {
-                let x = 74 + CGFloat(column) * 20 + CGFloat(row % 2) * 10
-                let y = 184 + CGFloat(row) * 16
-                mesh.move(to: CGPoint(x: x, y: y + 5))
-                mesh.addLine(to: CGPoint(x: x, y: y - 5))
-                mesh.addLine(to: CGPoint(x: x - 10, y: y - 11))
-                mesh.move(to: CGPoint(x: x, y: y - 5))
-                mesh.addLine(to: CGPoint(x: x + 10, y: y - 11))
-            }
-        }
-        stroke(mesh, 0xD9854D, 0.17, 1.5)
-        c.saveGState()
-        c.translateBy(x: 220, y: 424)
-        for wire in wires {
-            stroke(wire, 0x080402, 0.72, 6)
-            stroke(wire, 0xBC7048, 0.31, 3)
-        }
-        c.restoreGState()
-        // Long reflected windows on the cylindrical flanks and specular rim.
-        let reflection = CGMutablePath()
-        reflection.move(to: CGPoint(x: 46, y: 259))
-        reflection.addLine(to: CGPoint(x: 46, y: 582))
-        reflection.addCurve(to: CGPoint(x: 165, y: 717), control1: CGPoint(x: 46, y: 676), control2: CGPoint(x: 88, y: 697))
-        stroke(reflection, 0xFFE8C7, 0.055, 18)
-        stroke(reflection, 0xFFF8E6, 0.12, 4)
-        let glint = CGMutablePath()
-        glint.move(to: CGPoint(x: 394, y: 193))
-        glint.addLine(to: CGPoint(x: 394, y: 573))
-        glint.addQuadCurve(to: CGPoint(x: 370, y: 663), control: CGPoint(x: 393, y: 631))
-        stroke(glint, 0xFFEBD9, 0.13, 7)
-        stroke(bulb, 0xFFD2B0, 0.16, 16)
-        stroke(bulb, 0xFBF0DD, 0.39, 4)
-        c.restoreGState()
 
-        // Brushed metal socket and thin copper retaining rings.
-        for i in 0..<7 {
-            let x = 76 + CGFloat(i) * 45
-            gradient(CGRect(x: x, y: 20, width: 16, height: 52), [0x241815, 0x745037, 0x291A12, 0x100C09], radius: 4)
+        func light(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ color: UInt32,
+                   _ alpha: CGFloat, tilt: CGFloat = 0) {
+            c.saveGState()
+            c.translateBy(x: x, y: y)
+            c.rotate(by: tilt)
+            c.scaleBy(x: rx, y: ry)
+            c.clip(to: CGRect(x: -1, y: -1, width: 2, height: 2))
+            let stops = [alpha, alpha * 0.38, 0].map { dialColor(color, alpha: $0) } as CFArray
+            let ramp = CGGradient(colorsSpace: space, colors: stops, locations: nil)!
+            c.drawRadialGradient(ramp, startCenter: .zero, startRadius: 0,
+                                 endCenter: .zero, endRadius: 1, options: [])
+            c.restoreGState()
         }
-        let metal: [UInt32] = [0x171516, 0x51443C, 0x272224, 0x191619, 0x121012, 0x0B0B0D, 0x292325, 0x141212]
-        gradient(CGRect(x: 32, y: 48, width: 376, height: 87), metal, radius: 17)
-        for y: CGFloat in [59, 106] {
-            gradient(CGRect(x: 29, y: y, width: 382, height: 11), [0x221914, 0x80543A, 0xCD9269, 0x72422B, 0x422419,
-                                                                        0x2E1A13, 0x7D4931, 0x241710], radius: 5)
+
+        func drawBack() {
+            c.saveGState()
+            c.addPath(bulb)
+            c.clip()
+            band(20, 100, 400, 680, [0x0F1117, 0x202126, 0x130F0F, 0x190E0D, 0x23100A,
+                                      0x1A100D, 0x0D0B0B, 0x221A19, 0x0D0D13])
+            light(220, 420, 221, 370, 0xC83700, 0.25)
+            light(220, 685, 182, 56, 0xFF4E03, 0.32)
+            light(220, 150, 198, 62, 0xFF4800, 0.49)
+            light(220, 764, 30, 41, 0xBA754A, 0.68)
+
+            // Leads, mica spacers, retaining clips and the dark cathode stack.
+            for x in stride(from: 87, through: 351, by: 33) {
+                band(CGFloat(x), 112, 6, 77, [0x4D2413, 0xFFC57C, 0x9F5129, 0x2C150F])
+            }
+            for x: CGFloat in [62, 367] {
+                band(x, 118, 11, 560, [0x140F0D, 0xAA7256, 0xFFE1B1, 0x7F4028, 0x190E0C], radius: 5)
+                light(x + 5, 418, 24, 285, 0xF4550E, 0.36)
+                for y: CGFloat in [192, 633] {
+                    band(x - 3, y, 17, 14, [0x3A2422, 0xCA9875, 0x4B2C20, 0x1D1514], radius: 3)
+                }
+            }
+            for y: CGFloat in [164, 654] {
+                band(52, y, 336, 20, [0x0A0604, 0x9F5031, 0x271717, 0x3B231B, 0xA76C49, 0x180C0A],
+                     radius: 7, vertical: true)
+                light(218, y + 10, 165, 16, 0xFF6A13, 0.46)
+                for x: CGFloat in [68, 372] {
+                    band(x - 4, y + 6, 8, 8, [0x1B100B, 0xD7B290, 0x29160D], radius: 4, vertical: true)
+                }
+            }
+            c.saveGState()
+            c.translateBy(x: 220, y: 424)
+            for digit in "0123456789" {
+                let wire = NixieArtwork.wire(digit)
+                stroke(wire, 0x0A0605, 0.85, 6.5)
+                stroke(wire, 0xAE7154, 0.50, 3.6)
+                stroke(wire, 0x27150E, 0.85, 2)
+            }
+            c.restoreGState()
+            c.restoreGState()
+            socket()
         }
-        for y in stride(from: 75, to: 106, by: 6) {
-            c.setFillColor(dialColor(0x000000, alpha: 0.35))
-            c.fill(CGRect(x: 34, y: y, width: 372, height: 2))
+
+        private func socket() {
+            for x in stride(from: 76, through: 346, by: 45) {
+                band(CGFloat(x), 18, 16, 48, [0x241815, 0xBE8A5B, 0x674226, 0x130E0B], radius: 5)
+            }
+            let steel: [UInt32] = [0x0E0D10, 0x322E2C, 0x746158, 0x37302F, 0x302320, 0x191516,
+                                    0x100F13, 0x292323, 0x443834, 0x161517, 0x08080A]
+            let copper: [UInt32] = [0x1C0F0A, 0x865235, 0xF6C99C, 0xAA643D, 0x5B2C18, 0x351A0F,
+                                     0x160F0C, 0x4B2518, 0xC48050, 0x72402A, 0x26130F]
+            band(32, 48, 376, 87, steel, radius: 17)
+            for y in stride(from: 72, to: 107, by: 4) {
+                c.setFillColor(dialColor(0x000000, alpha: 0.56))
+                c.fill(CGRect(x: 34, y: y, width: 372, height: 2))
+            }
+            for y: CGFloat in [56, 107] {
+                band(29, y, 382, 13, copper, radius: 5)
+                band(33, y + 9, 374, 1.4, [0x724B33, 0xFFE6C1, 0x7C422B, 0x3B2318, 0xF2B476, 0x462315])
+                band(34, y, 372, 2.4, [0x190D08, 0x512C1D, 0x130A08, 0x3E2416, 0x130807])
+            }
+            light(216, 134, 180, 18, 0xFF4D02, 0.34)
+            band(46, 133, 348, 2, [0x633721, 0xFFA054, 0xA6430E, 0x8E441D, 0x3D1F12])
+        }
+
+        func drawFront() {
+            screen()
+            c.saveGState()
+            c.addPath(bulb)
+            c.clip()
+            c.clip(to: CGRect(x: 0, y: 135, width: 440, height: 665))
+            // Two soft boxes, one tall and narrow and one high on the dome,
+            // reflected in the front and back surfaces of the curved glass.
+            let left = CGMutablePath()
+            left.move(to: CGPoint(x: 43, y: 225))
+            left.addCurve(to: CGPoint(x: 47, y: 590), control1: CGPoint(x: 38, y: 286), control2: CGPoint(x: 38, y: 547))
+            left.addCurve(to: CGPoint(x: 158, y: 716), control1: CGPoint(x: 50, y: 668), control2: CGPoint(x: 100, y: 697))
+            left.addCurve(to: CGPoint(x: 62, y: 591), control1: CGPoint(x: 90, y: 680), control2: CGPoint(x: 68, y: 655))
+            left.addQuadCurve(to: CGPoint(x: 43, y: 225), control: CGPoint(x: 44, y: 303))
+            c.setFillColor(dialColor(0xDCE7F8, alpha: 0.14))
+            c.addPath(left)
+            c.fillPath()
+            stroke(bulb, 0xC7D3DE, 0.08, 25)
+            stroke(bulb, 0xDFB796, 0.21, 8)
+            stroke(bulb, 0xFFF4D7, 0.70, 2.5)
+            for x: CGFloat in [24, 416] {
+                light(x, 400, 22, 285, 0xDF4400, 0.59)
+                light(x, 315, 3, 200, 0xFFD398, 0.80)
+                light(x, 173, 27, 51, 0xFFE0C9, 0.31)
+            }
+            light(42, 547, 17, 216, 0xD7EDFF, 0.40)
+            light(46, 541, 3, 159, 0xFFFEF8, 0.80)
+            light(78, 666, 62, 11, 0xF1F5FF, 0.63, tilt: 0.86)
+            light(112, 699, 49, 5, 0xFFFFFF, 0.92, tilt: 0.44)
+            light(115, 715, 46, 2.7, 0xD3E8FF, 0.72, tilt: 0.43)
+            light(142, 711, 65, 22, 0xB4C0CB, 0.39, tilt: 0.31)
+            light(160, 730, 35, 3, 0xFFF1CE, 0.88, tilt: 0.20)
+            light(211, 756, 5, 17, 0xFFFFFF, 0.75, tilt: -0.4)
+            light(217, 766, 4, 5, 0xFFFFFF, 0.92)
+            light(339, 693, 58, 11, 0xFBA063, 0.64, tilt: -0.49)
+            light(371, 666, 34, 3, 0xFFE7CB, 0.81, tilt: -0.81)
+            light(394, 511, 8, 175, 0xFFD1AA, 0.40)
+            light(395, 566, 2.7, 108, 0xFFF8E0, 0.78)
+            light(403, 355, 4, 182, 0xD9EAFF, 0.57)
+            light(218, 594, 175, 83, 0xFFF1C1, 0.046, tilt: -0.29)
+            c.restoreGState()
+        }
+
+        private func screen() {
+            let mesh = CGMutablePath()
+            // Bow the anode around the wire stack. The cells foreshorten
+            // at the edges and each shared wall is drawn only once.
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                let arc = x / 155
+                return CGPoint(x: 220 + 155 * sin(arc), y: y + 5 * (1 - cos(arc)))
+            }
+            for row in 0...28 {
+                for column in -10...10 {
+                    let x = CGFloat(column) * 20 + CGFloat(row % 2) * 10
+                    let y = 181 + CGFloat(row) * 17.2
+                    mesh.move(to: point(x, y + 5.7))
+                    mesh.addLine(to: point(x, y - 5.7))
+                    mesh.addLine(to: point(x - 10, y - 11.5))
+                    mesh.move(to: point(x, y - 5.7))
+                    mesh.addLine(to: point(x + 10, y - 11.5))
+                }
+            }
+            c.saveGState()
+            // Avoid constructing thousands of round end caps on the fine mesh.
+            c.setLineCap(.butt)
+            c.setLineJoin(.bevel)
+            c.clip(to: CGRect(x: 70, y: 184, width: 300, height: 471))
+            stroke(mesh, 0x210C02, 0.215, 1.22)
+            c.translateBy(x: -0.2, y: 0.8)
+            stroke(mesh, 0xE88F55, 0.235, 0.95)
+            c.restoreGState()
         }
     }
 

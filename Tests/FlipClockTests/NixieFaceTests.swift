@@ -47,8 +47,19 @@ final class NixieFaceTests: XCTestCase {
         show(other)
         let tubes = try XCTUnwrap(face.layer.sublayers)
         let glass = try XCTUnwrap(tubes.first?.contents as AnyObject?)
-        XCTAssertTrue(tubes.prefix(4).allSatisfy { $0.contents as AnyObject? === glass })
-        XCTAssertTrue(other.layer.sublayers?.first?.contents as AnyObject? === glass)
+        let lens = try XCTUnwrap(tubes.first?.sublayers?.last?.contents as AnyObject?)
+        XCTAssertFalse(lens === glass)
+        for dial in [face, other] {
+            let layers = try XCTUnwrap(dial.layer.sublayers)
+            XCTAssertEqual(layers.count, 5)
+            for tube in layers.prefix(4) {
+                XCTAssertTrue(tube.contents as AnyObject? === glass)
+                XCTAssertEqual(tube.sublayers?.count, 2)
+                let surface = try XCTUnwrap(tube.sublayers?.last)
+                XCTAssertTrue(surface.contents as AnyObject? === lens)
+                XCTAssertEqual(surface.frame, tube.bounds)
+            }
+        }
         let digits = tubes.compactMap { $0.sublayers?.first }
         XCTAssertEqual(digits.count, 4)
         let initial = try digits.map { try XCTUnwrap($0.contents as AnyObject?) }
@@ -65,5 +76,11 @@ final class NixieFaceTests: XCTestCase {
         show(face)
         XCTAssertTrue(tubes.last?.contents as AnyObject? === colon)
         XCTAssertTrue(zip(initial, digits).allSatisfy { $0 === $1.contents as AnyObject? })
+        for tube in tubes.prefix(4) {
+            let surface = try XCTUnwrap(tube.sublayers?.last)
+            XCTAssertTrue(tube.contents as AnyObject? === glass)
+            XCTAssertTrue(surface.contents as AnyObject? === lens)
+            XCTAssertNil(surface.animationKeys())
+        }
     }
 }
