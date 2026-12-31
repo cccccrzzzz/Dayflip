@@ -80,7 +80,7 @@ final class ReversibleFlipTests: XCTestCase {
         let timeline = try XCTUnwrap(card.transition)
         XCTAssertEqual(stack.speed, 1)
         let origin = timeline.position(at: start)
-        let duration = ClockStyle.classic.motion.duration(forDate: true)
+        let duration = try XCTUnwrap(ClockStyle.classic.motion).duration(forDate: true)
         for (i, fraction) in [0.22, 0.32, 0.76, 0.86, 1.04].enumerated() {
             let delta = fraction * duration
             let t = start + delta

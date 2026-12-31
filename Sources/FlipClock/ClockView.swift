@@ -10,13 +10,20 @@ struct ClockLayout {
         // Calculate everything in whole pixels, keeping the hinge exactly halfway down each leaf.
         let widthFraction = 0.92 + CGFloat(zoom) * (zoom > 0 ? 0.015 : 0.045)
         let mid = (size.width * scale / 2).rounded()
+        if let canvas = style.canvasSize {
+            let fit = min(size.width / canvas.width, size.height / canvas.height) * widthFraction
+            let centerY = (size.height * scale / 2).rounded() / scale
+            frames = [CGRect(x: mid / scale - canvas.width * fit / 2, y: centerY - canvas.height * fit / 2,
+                             width: canvas.width * fit, height: canvas.height * fit)]
+            return
+        }
         let gap: CGFloat = switch style {
         case .departures: 0.14
         case .mono: 0.18
         case .studio: 0.055
         case .matrix: 0.13
         case .pixel: 0.095
-        case .classic, .ghost: 0.08
+        default: 0.08
         }
         let span = style == .departures ? 2.456 : 2.0
         let available = min(size.width / (span + gap), size.height)
@@ -43,6 +50,8 @@ final class ClockView: NSView {
     static let zoomRange = -10...4
 
     private var cards: [FlipCard] = []
+    private var dial: (any DialFace)?
+    var currentDate: () -> Date = Date.init
     private typealias MonthDay = (month: String, day: String)
     private var manualDate: MonthDay?
     private var drawnGeometry: Geometry?
@@ -51,7 +60,10 @@ final class ClockView: NSView {
         let scale: CGFloat
         let zoom: Int
     }
-    var preparations: [Task<Void, Never>] { cards.compactMap(\.preparation) }
+    var preparations: [Task<Void, Never>] {
+        if let work = (dial as? NixieFace)?.preparation { return [work] }
+        return cards.compactMap(\.preparation)
+    }
     var isShowingDate: Bool { preview != nil }
 
     func endManualSession() {
@@ -67,7 +79,7 @@ final class ClockView: NSView {
         }
     }
     private var reading: ClockReading?
-    private var preview: MonthDay?
+    private var preview: Date?
     private var dimmed = false
     private var adjustingZoom = false
     var zoom = 0 {
@@ -84,6 +96,7 @@ final class ClockView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        nightShade.zPosition = 10
         nightShade.backgroundColor = NSColor.black.cgColor
         installStyle()
         setAccessibilityElement(true)
@@ -108,6 +121,14 @@ final class ClockView: NSView {
         needsLayout = true
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let glass = dial as? GlassFace {
+            glass.attach(to: self)
+            render(animated: false)
+        }
+    }
+
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         needsLayout = true
@@ -124,9 +145,9 @@ final class ClockView: NSView {
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         reading = next
         self.dimmed = dimmed
-        preview = previewDate.map { StatusDate.monthDay(for: $0) }
+        preview = previewDate
         if let prepareDate {
-            manualDate = preview ?? StatusDate.monthDay(for: prepareDate)
+            manualDate = StatusDate.monthDay(for: previewDate ?? prepareDate)
         } else if manualDate != nil {
             endManualSession()
         }
@@ -142,6 +163,31 @@ final class ClockView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        if dimmed {
+            nightShade.frame = bounds
+            nightShade.opacity = style.isLight ? 0.72 : 0.52
+            if nightShade.superlayer == nil { layer?.addSublayer(nightShade) }
+        } else {
+            nightShade.removeFromSuperlayer()
+        }
+        let resizing = inLiveResize || adjustingZoom
+        drawnGeometry = resizing ? nil : geometry
+        if let dial, let canvas = style.canvasSize {
+            let frame = layout.left
+            let fit = frame.width / canvas.width
+            dial.layer.bounds = CGRect(origin: .zero, size: canvas)
+            dial.layer.position = CGPoint(x: frame.midX, y: frame.midY)
+            dial.layer.setAffineTransform(CGAffineTransform(scaleX: fit, y: fit))
+            (dial as? GlassFace)?.layout(frame: frame, bounds: bounds)
+            if !resizing || dial.layer.sublayers == nil {
+                dial.update(reading: reading, date: preview, now: currentDate(),
+                            scale: scale * fit, animated: animated)
+                if let manualDate, preview == nil {
+                    (dial as? NixieFace)?.prepare(month: manualDate.month, day: manualDate.day)
+                }
+            }
+            return
+        }
         var frames = layout.frames
         if style == .mono {
             // The separator is a narrow third tile. Its colon and slash share the exact
@@ -158,19 +204,9 @@ final class ClockView: NSView {
             card.frameRate = rate
             if card.layer.frame != frame { card.layer.frame = frame }
         }
-        // A single dimmer avoids grouping each moving stack into a separate surface.
-        if dimmed {
-            nightShade.frame = bounds
-            nightShade.opacity = style == .mono ? 0.72 : 0.52
-            if nightShade.superlayer == nil { layer?.addSublayer(nightShade) }
-        } else {
-            nightShade.removeFromSuperlayer()
-        }
-
         // Dragging a menu slider uses the same cheap preview as window resizing.
-        guard !inLiveResize, !adjustingZoom else { drawnGeometry = nil; return }
-        drawnGeometry = geometry
-        let visible = values(for: reading, date: preview)
+        guard !resizing else { return }
+        let visible = values(for: reading, date: preview.map { StatusDate.monthDay(for: $0) })
         let alternate = manualDate.map { values(for: reading, date: preview == nil ? $0 : nil) }
         for (index, card) in cards.enumerated() {
             card.show(visible[index], scale: scale, animated: animated, upward: upward, at: time)
@@ -204,10 +240,19 @@ final class ClockView: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         cards.forEach { $0.clearSpare(); $0.layer.removeFromSuperlayer() }
+        cards.removeAll()
+        (dial as? GlassFace)?.detach()
+        dial?.layer.removeFromSuperlayer()
         nightShade.removeFromSuperlayer()
+        layer?.backgroundColor = style.backdrop
+        dial = style.makeDial()
+        if let dial {
+            layer?.addSublayer(dial.layer)
+            (dial as? GlassFace)?.attach(to: self)
+            return
+        }
         let count = style.tileCount + (style == .mono ? 1 : 0)
         cards = (0..<count).map { _ in FlipCard(style: style) }
-        layer?.backgroundColor = (style == .mono ? NSColor.white : .black).cgColor
         for card in cards { layer?.addSublayer(card.layer) }
     }
 

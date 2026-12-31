@@ -37,12 +37,12 @@ final class MotionTests: XCTestCase {
 
     @MainActor
     func testAllMotionsReverseOnTheSameTimelineWithoutGrowingLayers() async throws {
-        for style in ClockStyle.allCases {
+        for style in ClockStyle.allCases where style.motion != nil {
             let card = FlipCard(style: style)
             let rect = CGRect(x: 0, y: 0, width: style == .departures ? 120 : 200, height: 200)
             card.layer.frame = rect
             let start = CACurrentMediaTime()
-            let duration = style.motion.duration(forDate: true)
+            let duration = try XCTUnwrap(style.motion).duration(forDate: true)
             let time = style == .departures ? "1" : "41"
             let day = style == .departures ? "9" : "29"
             card.show(time, scale: 1, animated: false)
@@ -76,6 +76,9 @@ final class MotionTests: XCTestCase {
                 XCTAssertEqual(frames.values?.count, PixelScatter.frameCount)
                 XCTAssertEqual(parts[0].magnificationFilter, .nearest)
                 animation = frames
+            case .glass, .braun, .terminal, .nixie, .word, .metro:
+                XCTFail("Composed dials must not install a card timeline")
+                continue
             }
             let motion = try XCTUnwrap(animation)
             XCTAssertFalse(motion.isRemovedOnCompletion)
@@ -110,7 +113,7 @@ final class MotionTests: XCTestCase {
         func show(dateMode: Bool, animate: Bool) {
             view.display(reading, animate: animate, previewDate: dateMode ? date : nil, prepareDate: date)
         }
-        for style in ClockStyle.allCases {
+        for style in ClockStyle.allCases where style.motion != nil {
             view.style = style
             show(dateMode: false, animate: false)
             for job in view.preparations { await job.value }
@@ -146,7 +149,7 @@ final class MotionTests: XCTestCase {
 
     @MainActor
     func testMinuteRolloverDoesNotQueueAReleaseBehindTheDate() async throws {
-        for style in ClockStyle.allCases {
+        for style in ClockStyle.allCases where style.motion != nil {
             let card = FlipCard(style: style)
             card.layer.frame = CGRect(x: 0, y: 0, width: 170, height: 170)
             let start = CACurrentMediaTime()

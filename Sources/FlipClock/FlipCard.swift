@@ -167,7 +167,7 @@ final class FlipCard {
         current = Face(key: key, image: image)
         sizeInPixels = pixels
         if sameSize, spare?.key == key { spare = old }
-        guard animated, sameSize, let old else {
+        guard animated, sameSize, let old, let motion = style.motion else {
             layer.contents = image
             return
         }
@@ -176,13 +176,13 @@ final class FlipCard {
         let end = upward ? old.image : image
         layer.contents = end
         let dateFlip = upward || key.isDate
-        let duration = style.motion.duration(forDate: dateFlip)
+        let duration = motion.duration(forDate: dateFlip)
         let timeline = CardTimeline(on: layer, duration: duration, frameRate: frameRate)
         transition = timeline
-        if style.motion == .flip {
+        if motion == .flip {
             flip(on: timeline, from: start, to: end, dateFlip: dateFlip)
         } else {
-            CardMotion.install(style.motion, on: timeline, from: start, to: end, scale: scale,
+            CardMotion.install(motion, on: timeline, from: start, to: end, scale: scale,
                                scatterSheet: scatterSheet)
         }
         play(timeline, from: upward ? duration : 0, upward: upward, at: time)

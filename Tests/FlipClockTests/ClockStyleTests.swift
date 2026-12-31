@@ -6,9 +6,10 @@ final class ClockStyleTests: XCTestCase {
     func testStyleCycleAndUpgradeDefaults() {
         XCTAssertEqual(ClockStyle(preference: nil), .classic)
         XCTAssertEqual(ClockStyle(preference: "unknown"), .classic)
-        XCTAssertEqual(ClockStyle.classic.neighbor(previous: true), .pixel)
+        XCTAssertEqual(ClockStyle.classic.neighbor(previous: true), .metro)
         XCTAssertEqual(ClockStyle.studio.neighbor(previous: false), .pixel)
-        XCTAssertEqual(ClockStyle.pixel.neighbor(previous: false), .classic)
+        XCTAssertEqual(ClockStyle.pixel.neighbor(previous: false), .glass)
+        XCTAssertEqual(ClockStyle.metro.neighbor(previous: false), .classic)
         for style in ClockStyle.allCases {
             XCTAssertEqual(ClockStyle(preference: style.rawValue), style)
             XCTAssertEqual(style.neighbor(previous: true).neighbor(previous: false), style)
@@ -26,7 +27,7 @@ final class ClockStyleTests: XCTestCase {
                         XCTAssertEqual(layout.frames.count, style.tileCount)
                         for (i, frame) in layout.frames.enumerated() {
                             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
-                            XCTAssertEqual(frame.midY * scale, (frame.midY * scale).rounded())
+                            XCTAssertEqual(frame.midY * scale, (frame.midY * scale).rounded(), accuracy: 0.0001)
                             if i > 0 { XCTAssertLessThan(layout.frames[i-1].maxX, frame.minX) }
                         }
                     }
@@ -45,17 +46,24 @@ final class ClockStyleTests: XCTestCase {
         ))
         let time = ClockReading(date: date, use24Hour: true)
         let am = ClockReading(date: date, use24Hour: false)
+        clock.currentDate = { date.addingTimeInterval(26) }
         for style in ClockStyle.allCases {
             clock.style = style
             clock.display(time, animate: false)
-            let tiles = try XCTUnwrap(layer.sublayers).prefix(style.tileCount)
-            XCTAssertEqual(tiles.count, style.tileCount)
+            let roots = try XCTUnwrap(layer.sublayers)
+            let tiles = roots.prefix(style.canvasSize == nil ? style.tileCount : 0)
+            if let canvas = style.canvasSize {
+                let dial = try XCTUnwrap(roots.last)
+                XCTAssertEqual(dial.bounds.size, canvas)
+                XCTAssertFalse(dial.sublayers?.isEmpty ?? true)
+                XCTAssertTrue(clock.preparations.isEmpty)
+            }
             for tile in tiles {
                 let image = try XCTUnwrap(tile.contents as! CGImage?)
                 XCTAssertEqual(image.bitsPerPixel, 8)
                 if style == .matrix { XCTAssertEqual(image.colorSpace?.model, .indexed) }
             }
-            XCTAssertEqual(layer.sublayers?.count, style.tileCount + (style == .mono ? 1 : 0))
+            XCTAssertEqual(roots.count, style.tileCount + (style == .mono || style == .glass ? 1 : 0))
             XCTAssertEqual(clock.accessibilityValue() as? String, time.accessibilityText)
             try savePreview(layer, as: "style-\(style.rawValue)")
             clock.display(am, animate: false)
@@ -66,7 +74,7 @@ final class ClockStyleTests: XCTestCase {
             clock.display(time, animate: false, dimmed: true)
             try savePreview(layer, as: "night-\(style.rawValue)")
             XCTAssertTrue(tiles.allSatisfy { $0.sublayers?.first == nil })
-            XCTAssertEqual(layer.sublayers?.last?.opacity, style == .mono ? 0.72 : 0.52)
+            XCTAssertEqual(layer.sublayers?.last?.opacity, style.isLight ? 0.72 : 0.52)
             XCTAssertTrue(tiles.allSatisfy { $0.opacity == 1 })
         }
     }

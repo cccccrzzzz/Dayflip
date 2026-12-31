@@ -36,6 +36,8 @@ enum CardArtwork {
             StudioArtwork.draw(context, text: text, period: period, caption: caption)
         case .pixel:
             return PixelArtwork.image(PixelArtwork.pixels(text: text, period: period, caption: caption))
+        case .glass, .braun, .terminal, .nixie, .word, .metro:
+            return nil
         }
         guard let image = context.makeImage() else { return nil }
         return style == .matrix ? amberImage(image) : image
@@ -182,14 +184,16 @@ enum CardArtwork {
         context.restoreGState()
     }
 
-    private static func outlines(_ text: String, font: NSFont, tracking: CGFloat) -> CGPath {
+    static func outlines(_ text: String, font: NSFont, tracking: CGFloat) -> CGPath {
         let path = CGMutablePath()
         var x: CGFloat = 0
         for var character in text.utf16 {
             var glyph = CGGlyph()
-            guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1),
-                  let outline = CTFontCreatePathForGlyph(font, glyph, nil) else { continue }
-            path.addPath(outline, transform: CGAffineTransform(translationX: x, y: 0))
+            guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) else { continue }
+            if let outline = CTFontCreatePathForGlyph(font, glyph, nil) {
+                path.addPath(outline, transform: CGAffineTransform(translationX: x, y: 0))
+            }
+            // Whitespace has an advance even when there is no ink.
             x += CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, nil, 1) + tracking
         }
         return path
