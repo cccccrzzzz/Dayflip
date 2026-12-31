@@ -1,81 +1,117 @@
-# Dayflip
+<p align="center">
+  <img src="Docs/Screenshots/icon.png" width="96" height="96" alt="Dayflip 应用图标">
+</p>
 
-Dayflip 是一款 macOS 菜单栏时钟。表盘每分钟更新一次，菜单栏里的小翻页牌每天更新日号。应用用 Swift、AppKit 和 Core Animation 实现，支持 12 和 24 小时制，无第三方依赖。
+<h1 align="center">Dayflip</h1>
 
-双击 `dist/Dayflip.app` 后，菜单栏会出现一块只显示当天日号的翻页牌，例如「29」。单击或右键打开菜单。若图标被折叠，常驻期间再次双击应用也能打开菜单。
+<p align="center">
+  <strong>菜单栏里的一张日历，屏幕空闲时的一座翻页钟。</strong><br>
+  macOS 13+ · Apple Silicon · Swift / AppKit
+</p>
 
-- **悬停**约三分之一秒会展开当月日历。周日排在第一列，周末用次要文字颜色，今天用红色圆点标出。指针移到其他日期时，日号下方会出现红色短线，右上角显示相应农历。移出月历即可收起。月历不抢焦点，也不读取系统日程。
-- **按住 ⌥ 点按**可将本地日期复制到剪贴板，例如 `2026-12-29`。只有这个操作会写入剪贴板。
-- **本地午夜**日号翻动一次。唤醒、校时或切换时区后直接同步，开启系统「减弱动态效果」也会跳过动画。
+<p align="center">
+  <a href="https://github.com/cccccrzzzz/Dayflip/releases/latest">下载最新版</a> ·
+  <a href="#安装">Homebrew 安装</a> ·
+  <a href="#七款表盘">七款表盘</a> ·
+  <a href="#快捷键">快捷键</a>
+</p>
 
-## 时钟样式
+<p align="center">
+  <a href="Docs/Screenshots/classic.png"><img src="Docs/Screenshots/classic.png" alt="Classic 经典翻牌，09:41，深色双牌和宽笔画数字" width="560"></a><br>
+  <strong>Classic · 经典翻牌</strong>　每过一分钟，数字沿中缝翻下。
+</p>
 
-点菜单栏日号，打开「时钟样式」。也可以手动打开时钟，按 `←`、`→` 循环切换，或右键选择。Dayflip 会记住最后的选择，手动打开与空闲自动显示共用这项设置。样式只影响时钟，菜单栏日号和原生月历保持原样。
+## 安装
 
-| 样式 | 设计 | 切换动画 |
-| --- | --- | --- |
-| Classic · 经典翻牌 | 默认款，深色双牌和宽笔画 | 沿中缝翻页 |
-| Ghost · 无框悬字 | 纯黑底上只留数字 | 新旧数字交叉淡化 |
-| Departures · 航站楼 | 四块独立窄牌 | 整分钟只翻有变化的数位 |
-| Mono · 瑞士排版 | 白底细字，时间用冒号，日期用斜线 | 数字和分隔符同步轻移、淡化 |
-| Matrix · 琥珀点阵 | 琥珀色圆形灯点 | 一道微光从上往下扫出新数字 |
-| Studio · 机械桌钟 | 石墨色面板，金属包边，两侧带转轴 | 机械翻页，整分钟带轻微回弹 |
-| Pixel · 像素街机 | 薄荷绿方块字，蓝绿色阶梯阴影 | 数字散成像素，再聚成新的数字 |
+发布包适用于 **Apple Silicon Mac，macOS 13 或更高版本**。用 [Homebrew](https://brew.sh/zh-cn/) 安装后即可打开。
 
-## 显示选项
+```sh
+brew install --cask cccccrzzzz/tap/dayflip
+open -a Dayflip
+```
 
-- **时钟大小**在菜单栏日期图标和时钟右键菜单里都能调节。拖动滑杆可在 15 档之间选择，所有屏幕同步预览，松手后记住大小。点两端的加减号可微调一档，点回转箭头恢复默认的第 11 档。
-- **空闲后显示**默认 5 分钟，可选 1、2、3、5、10、15、30 分钟或「从不」。所有屏幕同时显示时钟并隐藏指针。在任一屏移动鼠标、点击、滚动或按键即可一起收起，指针随即恢复。
-- **暂停自动显示 1 小时**保留原来的空闲时长。暂停后菜单会显示恢复时间，点一下可以提前恢复。睡眠和重启应用都不会延长暂停。选择「从不」会取消暂停。
-- **打开全屏时钟**在每块屏幕上分别铺满表盘，立即隐藏指针、标题栏、菜单栏和 Dock。在任一屏移动鼠标、按 Esc 或 ⌘W，即可收起全部时钟并返回原应用。手动全屏会忽略不足 3 点的轻微抖动。右键打开显示菜单时，指针会恢复，移动鼠标可正常选择菜单项。按住空格，所有屏幕同步切换到月和日，松开沿原路回到当前时间。快速按放可以在途中反向。主动切换到其他应用也会收起全屏时钟。
-- **夜间调暗**默认开启。本地时间 22:00 至次日 07:00，用一层黑色遮罩调暗整个表盘。深色款遮罩不透明度为 52%，白底的 Mono 为 72%。屏幕亮度保持不变。可在菜单中关闭。
-- **退出 Dayflip** 结束程序。没有安装登录项，重启 Mac 后需要重新打开应用。
+也可以从 [GitHub Releases](https://github.com/cccccrzzzz/Dayflip/releases/latest) 下载带有 `macOS-arm64` 的 ZIP，解压后把 `Dayflip.app` 拖进「应用程序」。
 
-自动展示沿用系统的锁屏和熄屏策略。为留出展示时间，请将应用的空闲等待时间设得比系统锁屏和熄屏时间短。应用不会接管锁屏、阻止休眠或修改其他屏保。若视频播放器等应用请求保持屏幕常亮，自动展示会延后。
+> [!NOTE]
+> 发布包使用本地临时签名（ad hoc），尚未通过 Apple 公证。首次打开若 macOS 提示无法验证开发者，请先核对下载来源和文件校验值。确认信任后，可按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 前往「系统设置 → 隐私与安全性」，点按「仍要打开」。
 
-## 手动模式快捷键
+## 第一次使用
 
-| 操作 | 快捷键 |
+打开后，先看菜单栏右侧。当天的日号就是 Dayflip 的入口。若图标被折叠，再次打开应用即可呼出菜单。Dayflip 不会自动添加登录项，重启 Mac 后需重新打开。
+
+- **点一下日号**，选择「打开全屏时钟」。按 `←` 或 `→` 换表盘，按住空格看月日，松开回到时间。移动鼠标即可收起。
+- **悬停在日号上**，查看当月日历。指向任意一天，右上角会显示对应的农历。按住 `⌥` 点按菜单栏日号，可复制当天的日期，例如 `2026-12-29`。
+- **让 Mac 空闲 5 分钟**，所有屏幕会一起显示时钟。可在「空闲后显示」中调整等待时间或选择「从不」，也能临时暂停 1 小时。
+
+## 七款表盘
+
+默认表盘是上方的 [Classic · 经典翻牌](Docs/Screenshots/classic.png)。七张截图都定在 **09:41**，方便比较字形。点图可放大。手动打开和空闲显示都会沿用上次选中的表盘。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="Docs/Screenshots/ghost.png"><img src="Docs/Screenshots/ghost.png" alt="Ghost 无框悬字，纯黑背景上的白色数字"></a>
+      <br><strong>Ghost · 无框悬字</strong><br>新旧数字交叉淡化
+    </td>
+    <td width="50%" align="center">
+      <a href="Docs/Screenshots/mono.png"><img src="Docs/Screenshots/mono.png" alt="Mono 瑞士排版，白底细字与冒号"></a>
+      <br><strong>Mono · 瑞士排版</strong><br>数字与分隔符一起轻移
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="Docs/Screenshots/departures.png"><img src="Docs/Screenshots/departures.png" alt="Departures 航站楼，四块独立的机械数字牌"></a>
+      <br><strong>Departures · 航站楼</strong><br>只翻动有变化的数位
+    </td>
+    <td align="center">
+      <a href="Docs/Screenshots/studio.png"><img src="Docs/Screenshots/studio.png" alt="Studio 机械桌钟，石墨色面板与金属转轴"></a>
+      <br><strong>Studio · 机械桌钟</strong><br>翻页落定时轻轻回弹
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="Docs/Screenshots/matrix.png"><img src="Docs/Screenshots/matrix.png" alt="Matrix 琥珀点阵，暖色圆形灯点组成数字"></a>
+      <br><strong>Matrix · 琥珀点阵</strong><br>一道微光从上往下扫出数字
+    </td>
+    <td align="center">
+      <a href="Docs/Screenshots/pixel.png"><img src="Docs/Screenshots/pixel.png" alt="Pixel 像素街机，薄荷色方块字与阶梯形阴影"></a>
+      <br><strong>Pixel · 像素街机</strong><br>方块散开，再聚成新数字
+    </td>
+  </tr>
+</table>
+
+## 快捷键
+
+手动打开时钟后，可以用以下快捷键。右键点击表盘也能打开显示菜单。
+
+| 操作 | 按键 |
 | --- | --- |
-| 在多屏全屏和单个普通窗口间切换 | 双击时钟或按 `F` |
-| 上一款、下一款时钟样式 | `←`、`→` |
-| 暂时查看月和日（仅手动全屏） | 按住空格 |
-| 收起所有全屏时钟，保留菜单栏图标 | 移动鼠标或按 `Esc` |
-| 切换 12 和 24 小时制 | `H` |
-| 放大、缩小 | `=`、`-` |
-| 恢复默认大小 | `0` |
-| 关闭窗口，保留菜单栏图标 | `⌘W` |
-| 完全退出 | `⌘Q` |
+| 切换表盘 | `←` / `→` |
+| 暂时查看月日 | 全屏时按住空格 |
+| 切换单窗口与多屏全屏 | `F` 或双击时钟 |
+| 切换 12 / 24 小时制 | `H` |
+| 放大、缩小、恢复默认大小 | `=` / `-` / `0` |
+| 收起全屏时钟 | `Esc` 或移动鼠标 |
+| 关闭时钟，保留菜单栏日号 | `⌘W` |
+| 退出 Dayflip | `⌘Q` |
 
-## 本地构建
+## 使用细节
 
-目标为 macOS 13 及以上。使用包含 Swift 6 的 Xcode，在项目目录运行以下命令。
+- **多屏与夜间**　「时钟大小」提供 15 档，拖动滑杆可在所有屏幕同步预览。夜间调暗默认在 22:00 至次日 07:00 生效，只调暗表盘，屏幕硬件亮度保持不变。
+- **锁屏与休眠**　Dayflip 遵循系统设置。如果还没看到时钟就黑屏了，请把空闲等待时间调得比系统锁屏和熄屏时间短。播放视频等操作可能延后自动显示。
+- **隐私**　空闲检测只查询距离上次输入的时间，月历按本地日期计算，无需读取按键内容或系统日程。只有按住 `⌥` 点按日号才会写入剪贴板。
+
+## 从源码构建
+
+使用带有 Swift 6 的 Xcode，在仓库根目录运行以下命令。生成的应用位于 `dist/Dayflip.app`。
 
 ```sh
 swift test
 ./Scripts/build.sh
 ```
 
-脚本生成当前 Mac 架构的 Release 应用和图标，并完成本地临时签名。脚本会核对可执行文件中的最低系统版本和链接 SDK，避免把 macOS 13 的部署目标误用作外观兼容版本。构建产物保存在 `dist/`，不提交到 Git。开发时可用 `swift run Dayflip --windowed` 或 `swift run Dayflip --fullscreen` 直接进入手动模式。检查菜单栏外观时请使用脚本打包的应用。为保留旧版偏好设置，应用标识仍为 `local.ruizichen.FlipClock`。
+[开发笔记](Docs/Development.md) 介绍了多屏布局、翻页动画、校时与[截图生成方法](Docs/Development.md#更新表盘截图)。遇到问题欢迎[提交反馈](https://github.com/cccccrzzzz/Dayflip/issues)，请附上 macOS 版本、表盘名称和复现步骤。
 
-测试新版本时可运行 `DAYFLIP_OUTPUT_DIR="$PWD/.build/candidate" ./Scripts/build.sh`，把应用单独打包到 `.build/candidate/`。
+---
 
-## 渲染和校时
-
-- `IdleMonitor.swift` 只查询距上次输入的时间。等待时按剩余时间安排单次检查，不监听全局按键内容。自动展示时由临时面板接收输入，退出后释放表盘和计时器。
-- `ScreenPanel.swift` 负责多屏布局和辅助面板。镜像显示器共用一份画面，扩展显示器各按自己的分辨率渲染。所有屏幕共用一个分钟计时器、同一份读数和翻页起点。连接、断开或重新排列显示器时，按显示器编号复用仍在使用的窗口。
-- `DayButton.swift` 只为下一次本地午夜设置一次定时器。`StatusFlip.swift` 在翻页的 0.45 秒内生成菜单栏动画帧，完成后释放临时图像。
-- `MonthCalendar.swift` 按本地时区计算公历和农历，`DateCard.swift` 根据当月天数和起始星期绘制四至六行。月历只在悬停时创建，收起后释放。
-- 月历使用 AppKit 的 `NSPopover`，直接锚定菜单栏日期图标。弹窗的材质、圆角、阴影和屏幕边缘避让都交给系统处理，内容区不再叠加玻璃或模糊层。日期沿用原生文字标签和系统颜色，随系统外观和辅助功能设置调整。「减弱动态效果」会关闭弹窗动画和短线滑动。
-- `ClockReading.swift` 负责本地时间、跨日和跳时判断。每次刷新只安排下一个整分钟的定时器，唤醒、系统校时和时区变化会触发重新同步。
-- `ClockStyle.swift` 保存样式名称与布局参数。菜单只列出名称。打开时钟后才绘制当前样式的两张或四张牌，切换时移除旧图层。
-- `DialDigits.swift` 定义经典数字的轮廓和字距，图标也使用这套数字。`CardArtwork.swift` 为每张静态牌生成一张 8 位位图。Matrix 将灯点合并绘制，用索引色映射出琥珀色，无需为每个灯点创建图层。
-- 手动全屏期间，当前样式的每块牌只额外保留一个备用画面，在后台准备。Matrix 的备用图会先展开索引色，避免首次按键时在主线程转换。切换风格或尺寸会使旧缓存失效。退出全屏会释放备用画面，菜单栏待机和空闲自动显示不预载日期。
-- Pixel 的字形在 96 × 96 的像素网格上绘制，按最近邻放大。手动全屏时，后台为每块牌额外准备一张 41 帧的索引色图集，约 369 KiB。按下和松开空格共用同一张图集，快速反向从当前位置接续。开启「减弱动态效果」后跳过图集生成。
-- `ClockView.swift` 计算布局并将中缝对齐到物理像素。`FlipCard.swift` 和 `CardMotion.swift` 共用动画时间轴。按下和松开空格都以正常速度播放。回程会反转关键帧顺序、起始时间和缓动曲线，从当前进度接续。快速按放时复用图层，结束后释放临时图层。机械款整分钟翻页用 0.5 秒，查看日期单程用 0.4 秒，靠近中缝时放慢转动。开启系统「减弱动态效果」后直接换字。
-
-以下命令会输出固定时间的时钟预览。月历的玻璃材质由 macOS 在窗口显示时合成，效果会随背景变化。
-
-```sh
-FLIPCLOCK_PREVIEWS="$PWD/dist/samples" swift test
-```
+[查看其他 Mac 小工具及安装说明](https://github.com/cccccrzzzz/homebrew-tap)

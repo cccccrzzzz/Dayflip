@@ -32,6 +32,8 @@ if [[ ! -f .build/AppIcon.icns || Scripts/MakeIcon.swift -nt .build/AppIcon.icns
 fi
 install -m 644 .build/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 plutil -lint "$app/Contents/Info.plist"
+# Keep local build paths and private symbols out of the distribution.
+strip -x "$app/Contents/MacOS/$product"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 printf '%s\n' "$app"
