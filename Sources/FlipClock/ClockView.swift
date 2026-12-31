@@ -69,8 +69,16 @@ final class ClockView: NSView {
     private var reading: ClockReading?
     private var preview: MonthDay?
     private var dimmed = false
+    private var adjustingZoom = false
     var zoom = 0 {
         didSet { needsLayout = true }
+    }
+
+    func applyZoom(_ value: Int, dragging: Bool) {
+        guard value != zoom || adjustingZoom != dragging else { return }
+        adjustingZoom = dragging
+        zoom = value
+        layoutSubtreeIfNeeded()
     }
 
     override init(frame: NSRect) {
@@ -159,8 +167,8 @@ final class ClockView: NSView {
             nightShade.removeFromSuperlayer()
         }
 
-        // During live resizing, scale the previous images and redraw only on release.
-        guard !inLiveResize else { drawnGeometry = nil; return }
+        // Dragging a menu slider uses the same cheap preview as window resizing.
+        guard !inLiveResize, !adjustingZoom else { drawnGeometry = nil; return }
         drawnGeometry = geometry
         let visible = values(for: reading, date: preview)
         let alternate = manualDate.map { values(for: reading, date: preview == nil ? $0 : nil) }

@@ -108,7 +108,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         return faces
     }
     private let monitor = IdleMonitor()
-    private let displayMenu = NSMenu(title: "显示")
+    private let zoomControls = NSHashTable<ZoomMenuView>.weakObjects()
     private lazy var dayButton = DayButton(name: appName)
     private static let durations = [0, 1, 2, 3, 5, 10, 15, 30]
     private var idleMinutes = 5
@@ -173,7 +173,7 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         face.style = style
         face.zoom = zoom
         if manual {
-            face.menu = displayMenu.copy() as? NSMenu
+            face.menu = makeDisplayMenu()
             face.menu?.delegate = cursor
         }
         return face
@@ -458,16 +458,18 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         menu.addItem(withTitle: styles.title, action: nil, keyEquivalent: "").submenu = styles
     }
 
-    private func installMenus() {
-        let bar = NSMenu()
-        let appMenu = NSMenu()
-        bar.addItem(withTitle: appName, action: nil, keyEquivalent: "").submenu = appMenu
-        appMenu.addItem(withTitle: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    private func addZoomControl(to menu: NSMenu) {
+        let control = ZoomMenuView(zoom: zoom) { [weak self] value, dragging in
+            self?.setZoom(value, dragging: dragging)
+        }
+        zoomControls.add(control)
+        menu.addItem(withTitle: "时钟大小", action: nil, keyEquivalent: "").view = control
+    }
 
-        let view = displayMenu
-        bar.addItem(withTitle: "显示", action: nil, keyEquivalent: "").submenu = view
+    // NSMenu.copy() archives custom views. Each display needs a fresh slider
+    // with its own tracking state and a connection to the same controller.
+    private func makeDisplayMenu() -> NSMenu {
+        let view = NSMenu(title: "显示")
         func add(_ title: String, _ action: Selector, _ key: String) {
             let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = []
@@ -477,15 +479,34 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         add("24 小时制", #selector(toggleFormat), "h")
         add("夜间调暗（22:00–07:00）", #selector(toggleNightDimming), "")
         view.addItem(.separator())
-        add("放大", #selector(zoomIn), "=")
-        add("缩小", #selector(zoomOut), "-")
-        add("恢复默认大小", #selector(resetZoom), "0")
+        addZoomControl(to: view)
         view.addItem(.separator())
         add("进入全屏", #selector(toggleFullScreen), "f")
         let tip = NSMenuItem(title: "← → 切换样式 · 全屏按住空格看日期", action: nil, keyEquivalent: "")
         tip.isEnabled = false
         view.addItem(tip)
         view.addItem(withTitle: "关闭窗口", action: #selector(closeManual), keyEquivalent: "w").target = self
+        return view
+    }
+
+    private func installMenus() {
+        let bar = NSMenu()
+        let appMenu = NSMenu()
+        bar.addItem(withTitle: appName, action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let view = makeDisplayMenu()
+        bar.addItem(withTitle: "显示", action: nil, keyEquivalent: "").submenu = view
+        for (title, action, key) in [("放大", #selector(zoomIn), "="), ("缩小", #selector(zoomOut), "-"),
+                                     ("恢复默认大小", #selector(resetZoom), "0")] {
+            let shortcut = view.addItem(withTitle: title, action: action, keyEquivalent: key)
+            shortcut.target = self
+            shortcut.keyEquivalentModifierMask = []
+            shortcut.isHidden = true
+            shortcut.allowsKeyEquivalentWhenHidden = true
+        }
         NSApp.mainMenu = bar
         let menu = dayButton.menu
         func command(_ title: String, _ action: Selector) {
@@ -506,12 +527,8 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         menu.addItem(.separator())
         command("24 小时制", #selector(toggleFormat))
         command("夜间调暗（22:00–07:00）", #selector(toggleNightDimming))
-        let size = NSMenu(title: "时钟大小")
-        for (title, action) in [("放大", #selector(zoomIn)), ("缩小", #selector(zoomOut)),
-                                ("恢复默认大小", #selector(resetZoom))] {
-            size.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
-        }
-        menu.addItem(withTitle: "时钟大小", action: nil, keyEquivalent: "").submenu = size
+        menu.addItem(.separator())
+        addZoomControl(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
@@ -593,10 +610,14 @@ final class ClockController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     @objc private func zoomOut() { setZoom(zoom - 1) }
     @objc private func resetZoom() { setZoom(0) }
 
-    private func setZoom(_ zoom: Int) {
+    private func setZoom(_ zoom: Int, dragging: Bool = false) {
         guard ClockView.zoomRange.contains(zoom) else { return }
+        if self.zoom == zoom && dragging { return }
         self.zoom = zoom
-        for face in clocks { face.zoom = zoom }
-        defaults.set(zoom, forKey: "zoom")
+        for control in zoomControls.allObjects { control.update(zoom: zoom) }
+        for face in clocks { face.applyZoom(zoom, dragging: dragging) }
+        if !dragging, defaults.integer(forKey: "zoom") != zoom {
+            defaults.set(zoom, forKey: "zoom")
+        }
     }
 }
